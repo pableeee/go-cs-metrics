@@ -6,7 +6,7 @@ package csraw2
 
 const (
 	Version       = 2
-	SchemaVersion = "2.4.0"
+	SchemaVersion = "2.5.0"
 )
 
 // Team enum for PlayerSample.Team. Mirrors demoinfocs common.Team but
@@ -37,6 +37,7 @@ const (
 	StreamChatCommands       = "chat_commands.parquet"
 	StreamPlayerSamples      = "player_samples.parquet"
 	StreamProjectileSamples  = "projectile_samples.parquet"
+	StreamInventory          = "inventory.parquet" // schema 2.5.0; absent in older archives
 )
 
 // Grenade type enum, used by GrenadeThrow / GrenadeDetonate / ProjectileSample.
@@ -111,6 +112,19 @@ const (
 	BombStateDefusing  uint8 = 2
 	BombStateExploded  uint8 = 3
 )
+
+// InventoryItem.Reason enum: the moment an inventory snapshot was taken.
+// (Schema 2.5.0)
+const (
+	InventoryFreezeEnd  uint8 = 1 // every alive player, at RoundFreezetimeEnd
+	InventoryBuyTimeEnd uint8 = 2 // every alive player, mp_buytime seconds after freeze end
+	InventoryDeath      uint8 = 3 // the victim, at the Kill event (before any drop)
+	InventoryRoundEnd   uint8 = 4 // every alive player, at RoundEnd
+)
+
+// PlaceUnknown is the reserved place_id meaning "no place name" (empty
+// m_szLastPlaceName, place table overflow, or an archive older than 2.5.0).
+const PlaceUnknown uint8 = 0
 
 // PlayerSample.DensityTier enum.
 const (

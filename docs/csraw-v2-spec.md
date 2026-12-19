@@ -78,7 +78,8 @@ the-mongolz-vs-natus-vincere-m1-inferno.csraw2.tar
 ├── equip_changes.parquet        # active-weapon switches
 ├── chat_commands.parquet        # chat / radio commands
 ├── player_samples.parquet       # tick-sampled player state
-└── projectile_samples.parquet   # in-flight grenades + bomb state
+├── projectile_samples.parquet   # in-flight grenades + bomb state
+└── inventory.parquet            # per-player inventory snapshots (schema 2.5.0; absent in older archives)
 ```
 
 One file per event type instead of a single tagged-union table — keeps each
@@ -114,7 +115,7 @@ Same directory as `.dem` (or `.csdem.gz`), same base name, `.csraw2.tar` extensi
 ```json
 {
   "csraw_version": 2,
-  "csraw_schema_version": "2.2.0",
+  "csraw_schema_version": "2.5.0",
   "cs2_protocol_version": 13992,
   "writer": "go-cs-metrics/converter v0.1.0",
   "writer_demoinfocs_version": "v4.x.y"
@@ -125,6 +126,14 @@ Schema follows semver:
 
 - **Patch** (`2.0.x`): documentation only, no on-disk change.
 - **Minor** (`2.x.0`): new column added, nullable. **Old readers must work unchanged** (Parquet ignores unknown columns; new readers tolerate column absence).
+
+  In practice (parquet-go `GenericReader`): a column present in the file but
+  not in the reader's struct is ignored, and a struct field absent from the
+  file decodes as its Go zero value. A whole new stream is simply missing
+  from older tars, and `readStream` returns nil for it. New columns must
+  therefore be designed so that **0 means "unknown / not recorded"**; check
+  `csraw_schema_version` when a 0 could also be a real value. Both directions
+  are covered by `internal/csraw2/compat_test.go`.
 - **Major** (`x.0.0`): breaking change (column removed, type change, semantics change). Requires re-conversion. Avoided unless absolutely necessary.
 
 ---
@@ -164,7 +173,13 @@ Match-level metadata. Small; fully read into memory at aggregator start.
       "steam_id": "76561198…",
       "name": "s1mple",
       "starting_team": "T",         // "T" | "CT"
-      "is_bot": false
+      "is_bot": false,
+      // schema 2.5.0, all omitempty (absent on pro GOTV demos / old archives):
+      "rank": 14,                   // last non-zero m_iCompetitiveRanking
+      "rank_type": 12,              // 11 = Premier rating, 12 = Competitive map skill group
+      "competitive_wins": 120,
+      "rank_updated": true,         // an end-of-match RankUpdate was seen
+      "rank_old": 14, "rank_new": 15
     }
   ],
 
@@ -190,9 +205,19 @@ Match-level metadata. Small; fully read into memory at aggregator start.
     "1":  "glock",
     "2":  "usp_silencer",
     "…":  "…"
+  },
+
+  "place_table": {                  // schema 2.5.0: place_id → Valve place name
+    "1": "TSpawn",                  // (pawn m_szLastPlaceName). Id 0 is reserved
+    "2": "BombsiteA",               // for "unknown" and never appears as a key.
+    "…": "…"                        // Absent on pre-2.5.0 archives.
   }
 }
 ```
+
+`place_table` names are the engine's nav-area place names: the last named
+area the player stood in. They are coarse (e.g. a whole bombsite is one
+place) and can lag slightly at area borders.
 
 ---
 
@@ -226,6 +251,11 @@ view angles int16 quantised to 1/100°; velocities int16 in u/s.
 | `victim_yaw_deg`, `victim_pitch_deg` | int16 | |
 | `victim_view_distance` | uint16 | NEW — distance from victim crosshair to killer position |
 | `killer_active_weapon_id` | uint8 | NEW — what was held when the kill registered (may differ on weapon-swap kills) |
+| `killer_place_id`, `victim_place_id` | uint8 | 2.5.0 — index into `header.place_table`; 0 = unknown / world killer |
+| `killer_hp` | uint8 | 2.5.0 — killer health at the kill tick |
+| `killer_flags`, `victim_flags` | uint16 | 2.5.0 — `player_samples.flags` bitfield computed at the exact kill tick (scoped, ducking, walking, in-air, blind, …). 0 = world killer / pre-2.5.0 |
+| `victim_active_weapon_id` | uint8 | 2.5.0 — what the victim was holding when they died |
+| `victim_flash_remaining_ms` | uint16 | 2.5.0 — flash blindness left on the victim at death |
 
 ### `damages.parquet`
 
@@ -242,6 +272,7 @@ view angles int16 quantised to 1/100°; velocities int16 in u/s.
 | `is_utility` | bool | |
 | `attacker_pos_x`, `_y`, `_z` | int16 | NEW (v1 only had victim pos) |
 | `victim_pos_x`, `_y`, `_z` | float32 | sub-unit precision preserved — fed into duel-engine distance computation, see "Position precision" |
+| `attacker_place_id`, `victim_place_id` | uint8 | 2.5.0 — index into `header.place_table`; 0 = unknown / world |
 
 ### `weapon_fires.parquet`
 
@@ -292,6 +323,7 @@ view angles int16 quantised to 1/100°; velocities int16 in u/s.
 | `throw_vel_x`, `_y`, `_z` | int16 | NEW — exact throw vector |
 | `is_jumpthrow` | bool | NEW — derived from velocity heuristics |
 | `projectile_id` | uint32 | Foreign key to `projectile_samples.projectile_id` |
+| `thrower_place_id` | uint8 | 2.5.0 — index into `header.place_table`; 0 = unknown |
 
 ### `grenade_detonations.parquet`
 
@@ -338,6 +370,36 @@ view angles int16 quantised to 1/100°; velocities int16 in u/s.
 | `text` | string | |
 | `is_team_only` | bool | |
 
+### `inventory.parquet` (schema 2.5.0)
+
+One row per item held by one player at one snapshot moment. A snapshot is
+the set of rows sharing `(tick, player_slot, reason)`; rows within a
+snapshot are ordered by `weapon_id`. Absent from pre-2.5.0 archives.
+
+`reason` enum: 1 = `freeze_end` (every alive player at RoundFreezetimeEnd),
+2 = `buytime_end` (every alive player `mp_buytime` seconds after freeze end,
+default 20 s; skipped if the round ended first), 3 = `death` (the victim, at
+the kill event, before anything is dropped: one snapshot per kill row),
+4 = `round_end` (every survivor at RoundEnd).
+
+| Column | Type | Notes |
+|---|---|---|
+| `player_slot` | uint8 | |
+| `reason` | uint8 enum | see above |
+| `weapon_id` | uint8 | index into `header.weapon_table` |
+| `count` | uint8 | units held: 2 for a double flashbang, else 1 |
+| `clip_ammo` | uint8 | rounds in magazine; 0 for grenades/equipment |
+
+Defuse kit and armor are not inventory entities in CS2; they are synthesised
+as rows for the `Defuse Kit`, `Kevlar Vest` or `Kevlar + Helmet` weapon-table
+entries. Knife, C4 and taser appear as ordinary rows. Reserve ammo is not
+recorded: demoinfocs v5 `AmmoReserve()` returns implausible values on CS2
+demos (the same defect affects `player_samples.reserve_ammo`).
+
+Typical uses: unused utility at death (`reason = 3` grenade rows), the
+loadout a player actually took into the round (`reason = 2`), saved weapons
+(`reason = 4`).
+
 ---
 
 ## Stream: `player_samples.parquet`
@@ -366,6 +428,8 @@ round) for cheap per-round seek.
 | `visible_enemies_mask` | uint16 | bit `i` = enemy slot `i` is in this player's spotted set |
 | `last_shot_tick_offset` | uint8 | ticks since last shot, capped 255 |
 | `last_damage_tick_offset` | uint8 | ticks since last damage taken, capped 255 |
+| `place_id` | uint8 | 2.5.0 — index into `header.place_table`; 0 = unknown |
+| `money_spent_round` | uint16 | 2.5.0 — controller `m_iCashSpentThisRound` (refunds reduce it) |
 
 ### `flags` bitfield
 
@@ -375,17 +439,17 @@ round) for cheap per-round seek.
 | 1 | `has_kit` | defuse kit |
 | 2 | `has_helmet` | |
 | 3 | `is_scoped` | AWP/SSG/AUG/SG553 scoped |
-| 4 | `is_reloading` | |
+| 4 | `is_reloading` | populated from 2.5.0 (demoinfocs `Player.IsReloading`); always 0 before |
 | 5 | `is_walking` | shift held |
 | 6 | `is_ducking` | crouch held |
 | 7 | `is_on_ground` | |
 | 8 | `is_in_air` | redundant with !on_ground; kept for clarity |
-| 9 | `is_bomb_carrier` | |
-| 10 | `is_planting` | actively planting C4 |
-| 11 | `is_defusing` | actively defusing |
-| 12 | `is_in_smoke` | engine-truth: player position inside an active smoke volume |
-| 13 | `is_in_flames` | inside molotov/incendiary AOE |
-| 14 | `is_jumping` | velocity_z > 0 and not on ground |
+| 9 | `is_bomb_carrier` | populated from 2.5.0 (C4 in inventory); always 0 before |
+| 10 | `is_planting` | actively planting C4; populated from 2.5.0, always 0 before |
+| 11 | `is_defusing` | actively defusing; populated from 2.5.0, always 0 before |
+| 12 | `is_in_smoke` | engine-truth: player position inside an active smoke volume. **Not populated** |
+| 13 | `is_in_flames` | inside molotov/incendiary AOE. **Not populated** |
+| 14 | `is_jumping` | velocity_z > 0 and not on ground. **Not populated** (derive from `vel_z` + bit 8) |
 | 15 | `is_blind` | flash_remaining_ms > 1500 (gameplay-impactful blind, not just glow) |
 
 ### Sampling rules
@@ -507,6 +571,7 @@ already in the matching event stream (internal consistency).
 | 4 | done | `internal/csraw2bridge`: `csraw2.Match → model.RawMatch` adapter so the existing 11-pass aggregator runs unchanged. Schema bumped 2.0.0 → 2.1.0 (added `team` to `PlayerSample` so the bridge can resolve per-round teams across MR12 halftime flips). `cmd/csraw2-compare` validated parity on two real demos: every player row matches v1 byte-for-byte on K/D/Damage/ADR/Rounds; every event count except `duel_segs` (1-tick edge case, ~2%) matches exactly |
 | 5 | done | Validation fixture set: `csraw2-compare -batch` swept all 45 personal `.dem` files (13 GB; pro `.dem` no longer on disk — only `.csdem.gz` remain). **Schema 2.1.0: 41/45 (91.1%)**. Of the 4 divergent demos, 2 hit the `duel_segs` 1-tick edge case and 2 hit a presence-heuristic divergence in `player_round_stats`. The presence issue was traced to v2's bridge inferring "did this player play this round?" from samples, while v1 reads it from `Participants().Playing()` at RoundEnd — so a mid-round disconnect's stale samples wrongly credited the player with the round. **Schema 2.2.0** added `Round.PlayersAtEnd` → **43/45 (95.6%)**. The remaining 2 `duel_segs` cases turned out to be int16 position quantisation rebinning duels at exact distance-bin boundaries; **schema 2.3.0** carved `weapon_fires.pos_*` and `damages.victim_pos_*` out to float32 → **45/45 (100%)** on duel_segs and per-player integer fields. A targeted re-check on demo 14 surfaced a **5.5pp `PctCorrectionUnder2Deg` divergence** for one player whose median pre-shot correction sits at 2.232° — diagnosed as int16 angle quantisation flipping shots across the 2° threshold; **schema 2.4.0** carved the four duel-engine angle inputs out to float32 → byte-exact parity restored on demo 14 |
 | 6 | done | Rewired `convert` (emits `.csraw2.tar`), `parse` / `replay` (consume `.csraw2.tar` via parserv2 + bridge), `info` (header-only read), and `query --dir` (refactored `internal/roundquery` to consume `csraw2.Match` directly, viewer rebuilt from `PlayerSamples` + `WeaponFires` + `ProjectileSamples`). Deleted `internal/converter`, `internal/model/unified.go`, `internal/model/unified_io.go`, `docs/csdem-spec.md`, and `docs/rawmatch-gz-spec.md` |
+| 7 | done | **Schema 2.5.0** — fields analyses needed that previously required re-reading the raw `.dem`: Valve place names (`header.place_table` + `place_id` columns on kills, damages, grenade throws, player samples), `inventory.parquet` snapshots (freeze end / buy-time end / death / round end), exact killer/victim state on kills (`killer_hp`, `killer_flags`, `victim_flags`, `victim_active_weapon_id`, `victim_flash_remaining_ms`), `player_samples.money_spent_round`, player rank metadata in the header, and the previously-never-set flag bits 4/9/10/11. All additive: pre-2.5.0 archives decode with zero values / nil inventory, and the aggregator does not read any new field, so metrics are unchanged. Measured on a real demo: archive ≈ +6% (mostly `player_samples.place_id` + `money_spent_round`) |
 
 ---
 

@@ -18,6 +18,8 @@ import (
 	"io"
 	"math"
 	"os"
+	"sort"
+	"strconv"
 	"time"
 
 	"github.com/golang/geo/r3"
@@ -251,6 +253,7 @@ func (s *state) registerHandlers(p demoinfocs.Parser) {
 	p.RegisterEventHandler(func(e events.ItemEquip) { s.onItemEquip(p, e) })
 
 	p.RegisterEventHandler(func(e events.ChatMessage) { s.onChat(p, e) })
+	p.RegisterEventHandler(func(e events.RankUpdate) { s.onRankUpdate(e) })
 }
 
 // ── Round lifecycle ─────────────────────────────────────────────────────────
@@ -261,9 +264,11 @@ func (s *state) onRoundStart(p demoinfocs.Parser) {
 	}
 	s.roundNumber++
 	s.roundStartTick = p.GameState().IngameTick()
+	s.refreshPlayerMeta(p)
 	s.freezeEndTick = s.roundStartTick
 	s.bombPlantTick = 0
 	s.firstKillTick = 0
+	s.buyTimeEndTick = 0
 	s.seenFirstSight = map[firstSightPairKey]bool{}
 }
 
@@ -272,6 +277,29 @@ func (s *state) onFreezetimeEnd(p demoinfocs.Parser) {
 		return
 	}
 	s.freezeEndTick = p.GameState().IngameTick()
+
+	// Inventory snapshot at freeze end, and schedule the buy-time-end one.
+	s.snapshotAlive(p, csraw2.InventoryFreezeEnd, s.freezeEndTick)
+	tickrate := p.TickRate()
+	if tickrate <= 0 {
+		tickrate = 64
+	}
+	s.buyTimeEndTick = s.freezeEndTick + int(buyTimeSeconds(p)*tickrate)
+}
+
+// defaultBuyTimeSeconds is CS2's competitive mp_buytime, used when the demo
+// doesn't carry the convar.
+const defaultBuyTimeSeconds = 20.0
+
+// buyTimeSeconds returns mp_buytime from the demo's convars (seconds after
+// freeze end during which buying is allowed), or the competitive default.
+func buyTimeSeconds(p demoinfocs.Parser) float64 {
+	if v, ok := p.GameState().Rules().ConVars()["mp_buytime"]; ok {
+		if f, err := strconv.ParseFloat(v, 64); err == nil && f > 0 {
+			return f
+		}
+	}
+	return defaultBuyTimeSeconds
 }
 
 func (s *state) onRoundEnd(p demoinfocs.Parser, e events.RoundEnd) {
@@ -280,6 +308,9 @@ func (s *state) onRoundEnd(p demoinfocs.Parser, e events.RoundEnd) {
 	}
 	endTick := p.GameState().IngameTick()
 	gs := p.GameState()
+	s.buyTimeEndTick = 0 // round over before buy time expired: no snapshot
+	s.refreshPlayerMeta(p)
+	s.snapshotAlive(p, csraw2.InventoryRoundEnd, endTick)
 	ctScore, tScore := 0, 0
 	if gs.TeamCounterTerrorists() != nil {
 		ctScore = gs.TeamCounterTerrorists().Score()
@@ -349,9 +380,13 @@ func (s *state) onKill(p demoinfocs.Parser, e events.Kill) {
 		IsAttackerBlind:       e.AttackerBlind,
 		FlashAssist:           e.AssistedFlash,
 		AssistedFlashAttackerSlot: -1, // demoinfocs doesn't expose the flash thrower on the kill event
+		KillerPlaceID:         s.placeIDFor(e.Killer),
+		VictimPlaceID:         s.placeIDFor(e.Victim),
 	}
 	if e.Killer != nil {
 		row.KillerPosX, row.KillerPosY, row.KillerPosZ = vec3I16(e.Killer.Position())
+		row.KillerHP = clampUint8Int(e.Killer.Health())
+		row.KillerFlags = s.computeFlags(e.Killer)
 		row.KillerYawDeg = quantAngle(float64(e.Killer.ViewDirectionX()))
 		row.KillerPitchDeg = quantAngle(normalisePitch(float64(e.Killer.ViewDirectionY())))
 		if w := e.Killer.ActiveWeapon(); w != nil {
@@ -362,6 +397,11 @@ func (s *state) onKill(p demoinfocs.Parser, e events.Kill) {
 	}
 	if e.Victim != nil {
 		row.VictimPosX, row.VictimPosY, row.VictimPosZ = vec3I16(e.Victim.Position())
+		row.VictimFlags = s.computeFlags(e.Victim)
+		row.VictimFlashRemainingMS = clampUint16(float64(e.Victim.FlashDurationTimeRemaining().Milliseconds()))
+		if w := e.Victim.ActiveWeapon(); w != nil {
+			row.VictimActiveWeaponID = s.weaponIDFor(w.Type)
+		}
 		row.VictimYawDeg = quantAngle(float64(e.Victim.ViewDirectionX()))
 		row.VictimPitchDeg = quantAngle(normalisePitch(float64(e.Victim.ViewDirectionY())))
 		if e.Killer != nil {
@@ -371,6 +411,11 @@ func (s *state) onKill(p demoinfocs.Parser, e events.Kill) {
 	}
 
 	s.match.Kills = append(s.match.Kills, row)
+
+	// The victim's inventory is still intact when the Kill event fires
+	// (verified against the per-tick inventory just before death), so this
+	// records what the player died holding — e.g. unused grenades.
+	s.snapshotInventory(e.Victim, victimSlot, csraw2.InventoryDeath, tick)
 }
 
 func (s *state) onPlayerHurt(p demoinfocs.Parser, e events.PlayerHurt) {
@@ -405,6 +450,8 @@ func (s *state) onPlayerHurt(p demoinfocs.Parser, e events.PlayerHurt) {
 		HitGroup:        hitGroupID(e.HitGroup),
 		IsUtility: weaponType == common.EqHE || weaponType == common.EqMolotov ||
 			weaponType == common.EqIncendiary,
+		AttackerPlaceID: s.placeIDFor(e.Attacker),
+		VictimPlaceID:   s.placeIDFor(e.Player),
 	}
 	if e.Attacker != nil {
 		row.AttackerPosX, row.AttackerPosY, row.AttackerPosZ = vec3I16(e.Attacker.Position())
@@ -527,6 +574,7 @@ func (s *state) onProjectileThrow(p demoinfocs.Parser, e events.GrenadeProjectil
 		ThrowVelZ:     quantVel(tv.Z),
 		IsJumpThrow:   thrower.IsAirborne() && tv.Z > 100, // heuristic: airborne with upward velocity
 		ProjectileID:  pid,
+		ThrowerPlaceID: s.placeIDFor(thrower),
 	}
 	s.match.GrenadeThrows = append(s.match.GrenadeThrows, row)
 }
@@ -688,6 +736,13 @@ func (s *state) onFrameDone(p demoinfocs.Parser) {
 	tick := p.GameState().IngameTick()
 	players := p.GameState().Participants().Playing()
 
+	// Buy-time-end inventory snapshot (once per round, if the round is
+	// still running when buy time expires).
+	if s.buyTimeEndTick > 0 && tick >= s.buyTimeEndTick {
+		s.buyTimeEndTick = 0
+		s.snapshotAlive(p, csraw2.InventoryBuyTimeEnd, tick)
+	}
+
 	// Player samples — baseline rate.
 	if s.baselineEvery > 0 && tick%s.baselineEvery == 0 {
 		s.emitPlayerSamples(tick, players)
@@ -772,6 +827,8 @@ func (s *state) emitPlayerSamples(tick int, players []*common.Player) {
 			VisibleEnemiesMask:   visMask,
 			LastShotTickOffset:   tickOffset(tick, s.lastShotTick[obs.slot]),
 			LastDamageTickOffset: tickOffset(tick, s.lastDamageTick[obs.slot]),
+			PlaceID:              s.placeIDFor(obs.p),
+			MoneySpentRound:      clampUint16Int(controllerInt(obs.p, "m_pInGameMoneyServices.m_iCashSpentThisRound")),
 		})
 	}
 }
@@ -963,10 +1020,21 @@ func (s *state) computeFlags(p *common.Player) uint16 {
 	if p.FlashDurationTimeRemaining().Milliseconds() > 1500 {
 		f |= csraw2.FlagIsBlind
 	}
-	if p.IsInBombZone() {
-		// Approximate is_planting / is_defusing using bomb-zone presence
-		// when no clearer signal is available. Refined in slice 4 if needed.
-		_ = f // intentionally no-op; placeholder for future refinement
+	// Populated from schema 2.5.0 on; always 0 in older archives.
+	if p.IsReloading {
+		f |= csraw2.FlagIsReloading
+	}
+	if p.IsPlanting {
+		f |= csraw2.FlagIsPlanting
+	}
+	if p.IsDefusing {
+		f |= csraw2.FlagIsDefusing
+	}
+	for _, w := range p.Inventory {
+		if w != nil && w.Type == common.EqBomb {
+			f |= csraw2.FlagIsBombCarrier
+			break
+		}
 	}
 	return f
 }
@@ -988,6 +1056,139 @@ func (s *state) countNearbyTeammates(p demoinfocs.Parser, victim *common.Player,
 		}
 	}
 	return clampUint8(n)
+}
+
+// controllerInt reads an int prop from the player controller entity,
+// returning 0 when the entity or prop is missing. demoinfocs' own accessors
+// (Rank(), MoneySpentThisRound(), ...) use PropertyValueMust and would panic
+// on a demo lacking the prop.
+func controllerInt(pl *common.Player, prop string) int {
+	if pl == nil || pl.Entity == nil {
+		return 0
+	}
+	v, ok := pl.Entity.PropertyValue(prop)
+	if !ok {
+		return 0
+	}
+	switch x := v.Any.(type) {
+	case int32:
+		return int(x)
+	case uint32:
+		return int(x)
+	case int64:
+		return int(x)
+	case uint64:
+		return int(x)
+	}
+	return 0
+}
+
+// refreshPlayerMeta copies the latest non-zero rank fields of every playing
+// player into their header row (slot == index into Header.Players).
+func (s *state) refreshPlayerMeta(p demoinfocs.Parser) {
+	for _, pl := range p.GameState().Participants().Playing() {
+		slot, ok := s.slotFor(pl)
+		if !ok || int(slot) >= len(s.match.Header.Players) {
+			continue
+		}
+		hp := &s.match.Header.Players[slot]
+		if v := controllerInt(pl, "m_iCompetitiveRanking"); v != 0 {
+			hp.Rank = v
+		}
+		if v := controllerInt(pl, "m_iCompetitiveRankType"); v != 0 {
+			hp.RankType = v
+		}
+		if v := controllerInt(pl, "m_iCompetitiveWins"); v != 0 {
+			hp.CompetitiveWins = v
+		}
+	}
+}
+
+// onRankUpdate records the end-of-match rank change for a known player.
+// Players never assigned a slot (e.g. spectators) are ignored.
+func (s *state) onRankUpdate(e events.RankUpdate) {
+	slot, ok := s.slotByID[e.SteamID64()]
+	if !ok || int(slot) >= len(s.match.Header.Players) {
+		return
+	}
+	hp := &s.match.Header.Players[slot]
+	hp.RankUpdated = true
+	hp.RankOld = e.RankOld
+	hp.RankNew = e.RankNew
+	if e.WinCount != 0 {
+		hp.CompetitiveWins = e.WinCount
+	}
+}
+
+// snapshotAlive records an inventory snapshot for every alive playing
+// player at tick.
+func (s *state) snapshotAlive(p demoinfocs.Parser, reason uint8, tick int) {
+	if s.roundNumber == 0 {
+		return
+	}
+	for _, pl := range p.GameState().Participants().Playing() {
+		if pl == nil || pl.SteamID64 == 0 || !pl.IsAlive() {
+			continue
+		}
+		slot, ok := s.slotFor(pl)
+		if !ok {
+			continue
+		}
+		s.snapshotInventory(pl, slot, reason, tick)
+	}
+}
+
+// snapshotInventory appends one InventoryItem row per item pl is holding.
+// Rows are emitted in weapon_id order so output is deterministic (the
+// engine inventory is a map). Defuse kit and armor are not inventory
+// entities in CS2 and are synthesised from the pawn state.
+func (s *state) snapshotInventory(pl *common.Player, slot uint8, reason uint8, tick int) {
+	if s.roundNumber == 0 || pl == nil {
+		return
+	}
+	start := len(s.match.Inventory)
+	add := func(t common.EquipmentType, count, clip int) {
+		s.match.Inventory = append(s.match.Inventory, csraw2.InventoryItem{
+			Tick:        int32(tick),
+			Round:       int16(s.roundNumber),
+			PlayerSlot:  slot,
+			Reason:      reason,
+			WeaponID:    s.weaponIDFor(t),
+			Count:       clampUint8(count),
+			ClipAmmo:    clampUint8(clip),
+		})
+	}
+	for _, w := range pl.Inventory {
+		if w == nil || w.Type == common.EqUnknown {
+			continue
+		}
+		switch w.Class() {
+		case common.EqClassGrenade:
+			n := 1
+			if w.Type == common.EqFlash {
+				if fb := int(pl.FlashbangCount()); fb > 1 {
+					n = fb
+				}
+			}
+			add(w.Type, n, 0)
+		case common.EqClassEquipment:
+			add(w.Type, 1, 0)
+		default:
+			add(w.Type, 1, w.AmmoInMagazine())
+		}
+	}
+	if pl.HasDefuseKit() {
+		add(common.EqDefuseKit, 1, 0)
+	}
+	if pl.Armor() > 0 {
+		if pl.HasHelmet() {
+			add(common.EqHelmet, 1, 0)
+		} else {
+			add(common.EqKevlar, 1, 0)
+		}
+	}
+	rows := s.match.Inventory[start:]
+	sort.Slice(rows, func(i, j int) bool { return rows[i].WeaponID < rows[j].WeaponID })
 }
 
 // vec3I16 quantises an r3.Vector to three int16s in Hammer units.

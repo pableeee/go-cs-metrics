@@ -72,6 +72,9 @@ func Write(w io.Writer, m *Match) error {
 	if err := writeStream(tw, StreamProjectileSamples, m.ProjectileSamples); err != nil {
 		return err
 	}
+	if err := writeStream(tw, StreamInventory, m.Inventory); err != nil {
+		return err
+	}
 
 	return tw.Close()
 }
