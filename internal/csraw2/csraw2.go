@@ -6,7 +6,7 @@ package csraw2
 
 const (
 	Version       = 2
-	SchemaVersion = "2.5.0"
+	SchemaVersion = "2.6.0"
 )
 
 // Team enum for PlayerSample.Team. Mirrors demoinfocs common.Team but
@@ -38,6 +38,8 @@ const (
 	StreamPlayerSamples      = "player_samples.parquet"
 	StreamProjectileSamples  = "projectile_samples.parquet"
 	StreamInventory          = "inventory.parquet" // schema 2.5.0; absent in older archives
+	StreamInfernos           = "infernos.parquet"      // schema 2.6.0; absent in older archives
+	StreamInfernoFires       = "inferno_fires.parquet" // schema 2.6.0; absent in older archives
 )
 
 // Grenade type enum, used by GrenadeThrow / GrenadeDetonate / ProjectileSample.
@@ -120,6 +122,15 @@ const (
 	InventoryBuyTimeEnd uint8 = 2 // every alive player, mp_buytime seconds after freeze end
 	InventoryDeath      uint8 = 3 // the victim, at the Kill event (before any drop)
 	InventoryRoundEnd   uint8 = 4 // every alive player, at RoundEnd
+)
+
+// Damage.ProjectileLink enum: how a damage row was tied to the thrown grenade
+// in Damage.ProjectileID. player_hurt carries no grenade reference, so the
+// link is always a match on thrower + time + distance. (Schema 2.6.0)
+const (
+	ProjectileLinkNone      uint8 = 0 // not grenade damage, no candidate, or pre-2.6.0 archive
+	ProjectileLinkUnique    uint8 = 1 // exactly one plausible grenade
+	ProjectileLinkAmbiguous uint8 = 2 // several plausible grenades; nearest one recorded
 )
 
 // PlaceUnknown is the reserved place_id meaning "no place name" (empty

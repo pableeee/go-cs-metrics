@@ -5,6 +5,7 @@ import (
 
 	"github.com/golang/geo/r3"
 	common "github.com/markus-wa/demoinfocs-golang/v5/pkg/demoinfocs/common"
+	st "github.com/markus-wa/demoinfocs-golang/v5/pkg/demoinfocs/sendtables"
 
 	"github.com/pable/go-cs-metrics/internal/csraw2"
 )
@@ -21,6 +22,9 @@ type activeProjectile struct {
 	grenadeType  uint8
 	ownerSlot    int8
 	roundNumber  int
+
+	entity    st.Entity
+	detonated bool // HE entities linger ~5 s after the blast
 }
 
 // state holds everything mutated during a v2 parse — slot assignments,
@@ -77,6 +81,15 @@ type state struct {
 	nextProjectileID  uint32
 	activeProjectiles map[int]*activeProjectile
 
+	// Utility tracking (smokes, fires, grenade damage links); see utility.go.
+	now           int // tick of the last completed utility update
+	smokes        []activeSmoke
+	infernos      []*trackedInferno
+	nextInfernoID uint32
+	fireDestroys  []fireDestroy
+	heBlasts      []heBlast
+	pendingLinks  []pendingLink
+
 	// Per-player last-event tick (for last_shot_tick_offset / last_damage_tick_offset).
 	lastShotTick   map[uint8]int
 	lastDamageTick map[uint8]int
@@ -98,6 +111,7 @@ func newState() *state {
 		currentWeapon:     map[uint8]uint8{},
 		seenFirstSight:    map[firstSightPairKey]bool{},
 		nextProjectileID:  1,
+		nextInfernoID:     1,
 		activeProjectiles: map[int]*activeProjectile{},
 		lastShotTick:      map[uint8]int{},
 		lastDamageTick:    map[uint8]int{},

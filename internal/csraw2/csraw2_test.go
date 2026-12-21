@@ -41,6 +41,8 @@ func TestRoundTrip(t *testing.T) {
 	checkSlice(t, "player_samples", src.PlayerSamples, got.PlayerSamples)
 	checkSlice(t, "projectile_samples", src.ProjectileSamples, got.ProjectileSamples)
 	checkSlice(t, "inventory", src.Inventory, got.Inventory)
+	checkSlice(t, "infernos", src.Infernos, got.Infernos)
+	checkSlice(t, "inferno_fires", src.InfernoFires, got.InfernoFires)
 }
 
 // TestEmptyStreams confirms that a Match with no event rows still writes
@@ -149,6 +151,11 @@ func newSyntheticMatch() *Match {
 				AttackerPosX: 100, VictimPosX: 110,
 				AttackerPlaceID: 1, VictimPlaceID: 2,
 			},
+			{
+				Tick: 520, Round: 1, AttackerSlot: 0, VictimSlot: 1, WeaponID: 1,
+				HealthDamage: 8, IsUtility: true,
+				ProjectileID: 1002, ProjectileLink: ProjectileLinkUnique,
+			},
 		},
 		WeaponFires: []WeaponFire{
 			{Tick: 345, Round: 1, ShooterSlot: 0, WeaponID: 7,
@@ -220,6 +227,14 @@ func newSyntheticMatch() *Match {
 				WeaponID: 7, Count: 1, ClipAmmo: 30},
 			{Tick: 350, Round: 1, PlayerSlot: 1, Reason: InventoryDeath,
 				WeaponID: 1, Count: 2},
+		},
+		Infernos: []Inferno{
+			{Tick: 500, Round: 1, InfernoID: 1, ProjectileID: 1002, ThrowerSlot: 0,
+				EndTick: 950, PosX: 300, PosY: -400, PosZ: 10, FireCount: 2},
+		},
+		InfernoFires: []InfernoFire{
+			{Tick: 500, Round: 1, InfernoID: 1, EndTick: 950, PosX: 300, PosY: -400, PosZ: 10},
+			{Tick: 503, Round: 1, InfernoID: 1, EndTick: 700, PosX: 340, PosY: -390, PosZ: 8},
 		},
 	}
 }

@@ -142,7 +142,8 @@ bottleneck:
 - one zstd-compressed parquet file per event stream (kills, damages, weapon
   fires, flashes, first sights, grenade throws/detonations, bomb actions,
   item pickups/drops, equip changes, chat commands, player samples,
-  projectile samples)
+  projectile samples, inventory snapshots, and molotov/incendiary fires with
+  their individual flames)
 
 Forward-compatible: adding a new column is a minor bump and old readers keep working. The reader/writer are `archive/tar` + `parquet-go/parquet-go` — pure Go, no CGo.
 
@@ -375,7 +376,7 @@ Damage rows use the same filters as the weapon-hit accumulator earlier in `Aggre
 
 **The visible bucket is phase-biased — important when reading head-hit rates.** The spotted mask is set *after* an enemy is acquired, so the opening shot of an engagement usually lands in the blind bucket while the follow-up spray lands in the visible one. Head-hit rate is therefore systematically *higher* blind than visible, for everyone: measured on this corpus, AK-47 head hits per hit run 26.7% blind vs 13.8% visible for pros, and 22.0% vs 6.4% for a mid-tier player — same direction in every weapon and every tier. Read `HeadHitPctVisible()` as "head rate once the duel is running" (spray discipline), not as first-shot precision. The bias applies equally to both sides of a cross-player comparison, so relative results still hold; it is the absolute interpretation that changes. `AccuracyVisible()` is not affected the same way — excluding fire aimed at nobody is the point there.
 
-**Limitations.** The spotted mask has latency and is FOV-gated, so the blind bucket is somewhat over-inclusive — it is the same measure on both sides of any comparison, so relative results hold. "Blind" cannot be decomposed into smoke / prefire / wallbang: `csraw2`'s in-smoke player flag exists in the schema but the converter never populates it, and re-converting is not possible for most of the pro corpus (the source `.dem` files are gone).
+**Limitations.** The spotted mask has latency and is FOV-gated, so the blind bucket is somewhat over-inclusive — it is the same measure on both sides of any comparison, so relative results hold. "Blind" cannot be decomposed into smoke / prefire / wallbang: `csraw2`'s in-smoke player flag is only populated from schema 2.6.0 on, and re-converting is not possible for most of the pro corpus (the source `.dem` files are gone).
 
 Weapons fired but never landed still produce a row, so the worst-accuracy weapons do not silently vanish.
 

@@ -185,6 +185,13 @@ type Damage struct {
 	// world attacker / pre-2.5.0 archive. (Schema 2.5.0)
 	AttackerPlaceID uint8 `parquet:"attacker_place_id"`
 	VictimPlaceID   uint8 `parquet:"victim_place_id"`
+	// ProjectileID is the thrown grenade that caused this damage: the same id
+	// as GrenadeThrow.ProjectileID. Set for HE blasts, molotov/incendiary
+	// burns and the ~1 hp impact hits of any grenade; 0 = none / unknown /
+	// pre-2.6.0 archive. ProjectileLink says how sure the match is (see the
+	// ProjectileLink* constants). (Schema 2.6.0)
+	ProjectileID   uint32 `parquet:"projectile_id"`
+	ProjectileLink uint8  `parquet:"projectile_link"`
 }
 
 // WeaponFire is one row per shot fired (continuous fire = many rows).
@@ -219,7 +226,10 @@ type Flash struct {
 	VictimPosZ         int16  `parquet:"victim_pos_z"`
 	VictimYawDeg       int16  `parquet:"victim_yaw_deg"`
 	VictimPitchDeg     int16  `parquet:"victim_pitch_deg"`
-	VictimThroughSmoke bool   `parquet:"victim_through_smoke"`
+	// VictimThroughSmoke: the straight line from the flash to the victim's
+	// eyes crosses the core of an opaque smoke. Smoke only, walls are not
+	// considered. Always false before schema 2.6.0.
+	VictimThroughSmoke bool `parquet:"victim_through_smoke"`
 }
 
 // FirstSight is one row per crosshair-placement event.
@@ -265,7 +275,8 @@ type GrenadeThrow struct {
 }
 
 // GrenadeDetonate is one row per smoke pop / HE detonate / flash detonate /
-// molotov ignition.
+// molotov ignition. ProjectileID is 0 on molotov rows (the engine event only
+// names the fire entity); use Inferno.ProjectileID for those.
 type GrenadeDetonate struct {
 	Tick         int32  `parquet:"tick"`
 	Round        int16  `parquet:"round"`
@@ -410,6 +421,37 @@ type InventoryItem struct {
 	ClipAmmo    uint8  `parquet:"clip_ammo"`
 }
 
+// Inferno is one row per molotov/incendiary fire on the ground. Tick is the
+// ignition tick and EndTick the first tick with no flame burning, whatever
+// put it out (burn-out, smoke, round reset, end of demo). FireCount is the
+// number of InfernoFire rows, i.e. flames that ever burned. (Schema 2.6.0)
+type Inferno struct {
+	Tick         int32  `parquet:"tick"`
+	Round        int16  `parquet:"round"`
+	InfernoID    uint32 `parquet:"inferno_id"`    // 1-based, unique within the match
+	ProjectileID uint32 `parquet:"projectile_id"` // joins GrenadeThrow; 0 = unknown
+	ThrowerSlot  int8   `parquet:"thrower_slot"`  // -1 = unknown
+	IsIncendiary bool   `parquet:"is_incendiary"` // CT incendiary; false = T molotov
+	EndTick      int32  `parquet:"end_tick"`
+	PosX         int16  `parquet:"pos_x"`
+	PosY         int16  `parquet:"pos_y"`
+	PosZ         int16  `parquet:"pos_z"`
+	FireCount    uint8  `parquet:"fire_count"`
+}
+
+// InfernoFire is one flame of an Inferno: where it burned and for how long.
+// Flames do not move, so an inferno's burning area at tick t is the set of
+// its flames with Tick <= t < EndTick. (Schema 2.6.0)
+type InfernoFire struct {
+	Tick      int32  `parquet:"tick"`
+	Round     int16  `parquet:"round"`
+	InfernoID uint32 `parquet:"inferno_id"`
+	EndTick   int32  `parquet:"end_tick"`
+	PosX      int16  `parquet:"pos_x"`
+	PosY      int16  `parquet:"pos_y"`
+	PosZ      int16  `parquet:"pos_z"`
+}
+
 // Match aggregates everything that goes into one .csraw2.tar archive.
 // All slices may be nil/empty; the writer still emits a parquet file with
 // the schema for each stream so readers always see a consistent layout.
@@ -430,4 +472,6 @@ type Match struct {
 	PlayerSamples      []PlayerSample
 	ProjectileSamples  []ProjectileSample
 	Inventory          []InventoryItem // schema 2.5.0; nil on older archives
+	Infernos           []Inferno       // schema 2.6.0; nil on older archives
+	InfernoFires       []InfernoFire   // schema 2.6.0; nil on older archives
 }

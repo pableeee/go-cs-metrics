@@ -142,6 +142,13 @@ func decodeMatch(files map[string][]byte) (*Match, error) {
 	if m.Inventory, err = readStream[InventoryItem](files, StreamInventory); err != nil {
 		return nil, err
 	}
+	// Added in schema 2.6.0; nil from older archives, like Inventory.
+	if m.Infernos, err = readStream[Inferno](files, StreamInfernos); err != nil {
+		return nil, err
+	}
+	if m.InfernoFires, err = readStream[InfernoFire](files, StreamInfernoFires); err != nil {
+		return nil, err
+	}
 
 	return m, nil
 }

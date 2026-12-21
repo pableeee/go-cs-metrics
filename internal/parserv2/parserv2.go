@@ -135,6 +135,8 @@ func ParseDemoV2(path, tier, matchType string) (*csraw2.Match, error) {
 		}
 	}
 
+	s.finishUtility()
+
 	// Finalise tickrate-derived fields and map name once parsing is done.
 	tickrate := p.TickRate()
 	s.tickrate = tickrate
@@ -235,12 +237,17 @@ func (s *state) registerHandlers(p demoinfocs.Parser) {
 	p.RegisterEventHandler(func(e events.PlayerFlashed) { s.onPlayerFlashed(p, e) })
 
 	p.RegisterEventHandler(func(e events.GrenadeProjectileThrow) { s.onProjectileThrow(p, e) })
-	p.RegisterEventHandler(func(e events.GrenadeProjectileDestroy) { s.onProjectileDestroy(e) })
+	p.RegisterEventHandler(func(e events.GrenadeProjectileDestroy) { s.onProjectileDestroy(p, e) })
 	p.RegisterEventHandler(func(e events.SmokeStart) { s.onGrenadeDetonate(p, e.GrenadeEvent) })
 	p.RegisterEventHandler(func(e events.HeExplode) { s.onGrenadeDetonate(p, e.GrenadeEvent) })
 	p.RegisterEventHandler(func(e events.FlashExplode) { s.onGrenadeDetonate(p, e.GrenadeEvent) })
 	p.RegisterEventHandler(func(e events.FireGrenadeStart) { s.onGrenadeDetonate(p, e.GrenadeEvent) })
 	p.RegisterEventHandler(func(e events.DecoyStart) { s.onGrenadeDetonate(p, e.GrenadeEvent) })
+
+	p.RegisterEventHandler(func(e events.SmokeStart) { s.onSmokeStart(p, e) })
+	p.RegisterEventHandler(func(e events.SmokeExpired) { s.onSmokeExpired(e) })
+	p.RegisterEventHandler(func(e events.InfernoStart) { s.onInfernoStart(p, e) })
+	p.RegisterEventHandler(func(e events.InfernoExpired) { s.onInfernoExpired(p, e) })
 
 	p.RegisterEventHandler(func(e events.BombPlantBegin) { s.onBomb(p, csraw2.BombActionPlantBegin, e.Player, e.Site, false) })
 	p.RegisterEventHandler(func(e events.BombPlanted) { s.onBomb(p, csraw2.BombActionPlantComplete, e.Player, e.Site, false) })
@@ -270,6 +277,7 @@ func (s *state) onRoundStart(p demoinfocs.Parser) {
 	s.firstKillTick = 0
 	s.buyTimeEndTick = 0
 	s.seenFirstSight = map[firstSightPairKey]bool{}
+	s.smokes = nil
 }
 
 func (s *state) onFreezetimeEnd(p demoinfocs.Parser) {
@@ -462,6 +470,7 @@ func (s *state) onPlayerHurt(p demoinfocs.Parser, e events.PlayerHurt) {
 	s.lastDamageTick[victimSlot] = p.GameState().IngameTick()
 
 	s.match.Damages = append(s.match.Damages, row)
+	s.queueDamageLink(len(s.match.Damages)-1, weaponType, e.WeaponString)
 }
 
 func (s *state) onWeaponFire(p demoinfocs.Parser, e events.WeaponFire) {
@@ -524,8 +533,11 @@ func (s *state) onPlayerFlashed(p demoinfocs.Parser, e events.PlayerFlashed) {
 		VictimPosZ:      quantPos(pos.Z),
 		VictimYawDeg:    quantAngle(float64(e.Player.ViewDirectionX())),
 		VictimPitchDeg:  quantAngle(normalisePitch(float64(e.Player.ViewDirectionY()))),
-		// VictimThroughSmoke: open question — see spec; leaving false until
-		// we resolve the truth source.
+	}
+	if e.Projectile != nil {
+		if from, ok := entityPosition(e.Projectile.Entity); ok {
+			row.VictimThroughSmoke = s.lineThroughSmoke(from, eyePosition(e.Player))
+		}
 	}
 	s.match.Flashes = append(s.match.Flashes, row)
 }
@@ -555,6 +567,7 @@ func (s *state) onProjectileThrow(p demoinfocs.Parser, e events.GrenadeProjectil
 		grenadeType:  gtype,
 		ownerSlot:    int8(throwerSlot),
 		roundNumber:  s.roundNumber,
+		entity:       e.Projectile.Entity,
 	}
 
 	tp := thrower.Position()
@@ -579,10 +592,11 @@ func (s *state) onProjectileThrow(p demoinfocs.Parser, e events.GrenadeProjectil
 	s.match.GrenadeThrows = append(s.match.GrenadeThrows, row)
 }
 
-func (s *state) onProjectileDestroy(e events.GrenadeProjectileDestroy) {
+func (s *state) onProjectileDestroy(p demoinfocs.Parser, e events.GrenadeProjectileDestroy) {
 	if e.Projectile == nil {
 		return
 	}
+	s.noteFireDestroy(p.GameState().IngameTick(), s.activeProjectiles[e.Projectile.Entity.ID()])
 	delete(s.activeProjectiles, e.Projectile.Entity.ID())
 }
 
@@ -597,6 +611,10 @@ func (s *state) onGrenadeDetonate(p demoinfocs.Parser, ge events.GrenadeEvent) {
 	var pid uint32
 	if ap, ok := s.activeProjectiles[ge.GrenadeEntityID]; ok {
 		pid = ap.projectileID
+		if gtype == csraw2.GrenadeHE {
+			ap.detonated = true
+			s.heBlasts = append(s.heBlasts, heBlast{pid, ap.ownerSlot, ge.Position})
+		}
 	}
 	row := csraw2.GrenadeDetonate{
 		Tick:         int32(p.GameState().IngameTick()),
@@ -735,6 +753,11 @@ func (s *state) onFrameDone(p demoinfocs.Parser) {
 
 	tick := p.GameState().IngameTick()
 	players := p.GameState().Participants().Playing()
+
+	// Fires, then the grenade links of this frame's damage rows, then the
+	// samples (whose in-flames flag needs the fires).
+	s.updateInfernos(tick)
+	s.resolveDamageLinks(tick)
 
 	// Buy-time-end inventory snapshot (once per round, if the round is
 	// still running when buy time expires).
@@ -1036,6 +1059,13 @@ func (s *state) computeFlags(p *common.Player) uint16 {
 			break
 		}
 	}
+	// Populated from schema 2.6.0 on; always 0 in older archives.
+	if s.eyeInSmoke(eyePosition(p)) {
+		f |= csraw2.FlagIsInSmoke
+	}
+	if s.feetInFlames(p.Position()) {
+		f |= csraw2.FlagIsInFlames
+	}
 	return f
 }
 
@@ -1066,21 +1096,8 @@ func controllerInt(pl *common.Player, prop string) int {
 	if pl == nil || pl.Entity == nil {
 		return 0
 	}
-	v, ok := pl.Entity.PropertyValue(prop)
-	if !ok {
-		return 0
-	}
-	switch x := v.Any.(type) {
-	case int32:
-		return int(x)
-	case uint32:
-		return int(x)
-	case int64:
-		return int(x)
-	case uint64:
-		return int(x)
-	}
-	return 0
+	v, _ := entityInt(pl.Entity, prop)
+	return v
 }
 
 // refreshPlayerMeta copies the latest non-zero rank fields of every playing

@@ -322,10 +322,14 @@ ergonomics, not extra compression. Streams: `kills`, `damages`,
 `weapon_fires`, `flashes`, `first_sights`, `grenade_throws`,
 `grenade_detonations`, `bomb_actions`, `item_pickups`, `item_drops`,
 `equip_changes`, `chat_commands`, `player_samples`, `projectile_samples`,
-and (schema 2.5.0+) `inventory`. Schema 2.5.0 also added Valve place-name ids
+(schema 2.5.0+) `inventory`, and (schema 2.6.0+) `infernos` and
+`inferno_fires`. Schema 2.5.0 also added Valve place-name ids
 (`header.place_table`) on kills, damages, grenade throws and samples, exact
 killer/victim state on kills, `money_spent_round` on samples, and player rank
-metadata in the header; all additive, older archives still load.
+metadata in the header. Schema 2.6.0 added the link from each grenade damage
+row to its throw (`damages.projectile_id`), the burned area of every
+molotov/incendiary, and populated the in-smoke / in-flames sample flags. All
+additive, older archives still load.
 Full schema: `docs/csraw-v2-spec.md`.
 
 ### Key flags
