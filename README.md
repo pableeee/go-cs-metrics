@@ -380,7 +380,7 @@ Status: IN DB
 File:   g2-vs-mouz-m1-overpass.csraw2.tar
 Size:   1.7 MB
 Mtime:  2026-01-15 14:45:00
-Format: csraw2.tar (schema 2.6.0)
+Format: csraw2.tar (schema 2.7.0)
 Hash:   abc123def456789a  (embedded SHA-256)
 Quick:  9f7e1234abcd5678  (first 64 KB)
 Map:    de_overpass

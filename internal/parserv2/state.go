@@ -107,7 +107,7 @@ func newState() *state {
 		nextPlace:         1,
 		slotByID:          map[uint64]uint8{},
 		weaponID:          map[common.EquipmentType]uint8{},
-		nextWeapon:        0,
+		nextWeapon:        1, // 0 is reserved for "unknown"
 		currentWeapon:     map[uint8]uint8{},
 		seenFirstSight:    map[firstSightPairKey]bool{},
 		nextProjectileID:  1,
@@ -164,7 +164,8 @@ func (s *state) slotForOptional(p *common.Player) int8 {
 
 // weaponIDFor returns the v2 weapon_id for the given equipment type,
 // allocating a fresh id (and adding it to the header weapon_table) on
-// first sight. EqUnknown maps to 0.
+// first sight. EqUnknown maps to 0, which is reserved and never appears in
+// the table (before schema 2.7.0 the first weapon seen also got id 0).
 func (s *state) weaponIDFor(t common.EquipmentType) uint8 {
 	if t == common.EqUnknown {
 		return 0

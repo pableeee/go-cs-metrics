@@ -132,20 +132,23 @@ func TestWeaponIDFor(t *testing.T) {
 	if id := s.weaponIDFor(common.EqUnknown); id != 0 {
 		t.Errorf("weaponIDFor(unknown)=%d, want 0", id)
 	}
-	// First real weapon allocates id 0.
-	if id := s.weaponIDFor(common.EqAK47); id != 0 {
-		t.Errorf("weaponIDFor(AK47)=%d, want 0", id)
+	// First real weapon allocates id 1: 0 is reserved for unknown.
+	if id := s.weaponIDFor(common.EqAK47); id != 1 {
+		t.Errorf("weaponIDFor(AK47)=%d, want 1", id)
 	}
 	// Same weapon returns stable id.
-	if id := s.weaponIDFor(common.EqAK47); id != 0 {
-		t.Errorf("repeat weaponIDFor(AK47)=%d, want 0", id)
+	if id := s.weaponIDFor(common.EqAK47); id != 1 {
+		t.Errorf("repeat weaponIDFor(AK47)=%d, want 1", id)
 	}
-	// Second weapon allocates id 1.
-	if id := s.weaponIDFor(common.EqM4A4); id != 1 {
-		t.Errorf("weaponIDFor(M4A4)=%d, want 1", id)
+	// Second weapon allocates id 2.
+	if id := s.weaponIDFor(common.EqM4A4); id != 2 {
+		t.Errorf("weaponIDFor(M4A4)=%d, want 2", id)
 	}
 	if len(s.match.Header.WeaponTable) != 2 {
 		t.Errorf("weapon_table len=%d, want 2", len(s.match.Header.WeaponTable))
+	}
+	if name, ok := s.match.Header.WeaponTable["0"]; ok {
+		t.Errorf("weapon_table[0]=%q, want no entry", name)
 	}
 }
 

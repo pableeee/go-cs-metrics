@@ -152,7 +152,7 @@ type Kill struct {
 	// 16 Hz). Flags use the PlayerSample bitfield (alive, scoped, ducking,
 	// walking, in-air, blind, ...); all zero for a world killer and on
 	// pre-2.5.0 archives. VictimActiveWeaponID is what the victim held when
-	// they died (0 is ambiguous: see weapon_table). (Schema 2.5.0)
+	// they died (0 = unknown; before 2.7.0 it could also be a real weapon). (Schema 2.5.0)
 	KillerHP               uint8  `parquet:"killer_hp"`
 	KillerFlags            uint16 `parquet:"killer_flags"`
 	VictimFlags            uint16 `parquet:"victim_flags"`

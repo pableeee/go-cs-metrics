@@ -117,7 +117,7 @@ Same directory as `.dem` (or `.csdem.gz`), same base name, `.csraw2.tar` extensi
 ```json
 {
   "csraw_version": 2,
-  "csraw_schema_version": "2.6.0",
+  "csraw_schema_version": "2.7.0",
   "cs2_protocol_version": 13992,
   "writer": "go-cs-metrics/converter v0.1.0",
   "writer_demoinfocs_version": "v4.x.y"
@@ -202,10 +202,10 @@ Match-level metadata. Small; fully read into memory at aggregator start.
     }
   ],
 
-  "weapon_table": {                 // numeric ids used in events + samples
-    "0":  "knife",
-    "1":  "glock",
-    "2":  "usp_silencer",
+  "weapon_table": {                 // numeric ids used in events + samples. Id 0 is reserved for
+    "1":  "knife",                  // "unknown" and is never a key from schema 2.7.0; before that
+    "2":  "glock",                  // the first weapon seen also got id 0, so 0 was ambiguous.
+    "3":  "usp_silencer",
     "…":  "…"
   },
 
@@ -664,6 +664,7 @@ already in the matching event stream (internal consistency).
 | 6 | done | Rewired `convert` (emits `.csraw2.tar`), `parse` / `replay` (consume `.csraw2.tar` via parserv2 + bridge), `info` (header-only read), and `query --dir` (refactored `internal/roundquery` to consume `csraw2.Match` directly, viewer rebuilt from `PlayerSamples` + `WeaponFires` + `ProjectileSamples`). Deleted `internal/converter`, `internal/model/unified.go`, `internal/model/unified_io.go`, `docs/csdem-spec.md`, and `docs/rawmatch-gz-spec.md` |
 | 7 | done | **Schema 2.5.0** — fields analyses needed that previously required re-reading the raw `.dem`: Valve place names (`header.place_table` + `place_id` columns on kills, damages, grenade throws, player samples), `inventory.parquet` snapshots (freeze end / buy-time end / death / round end), exact killer/victim state on kills (`killer_hp`, `killer_flags`, `victim_flags`, `victim_active_weapon_id`, `victim_flash_remaining_ms`), `player_samples.money_spent_round`, player rank metadata in the header, and the previously-never-set flag bits 4/9/10/11. All additive: pre-2.5.0 archives decode with zero values / nil inventory, and the aggregator does not read any new field, so metrics are unchanged. Measured on a real demo: archive ≈ +6% (mostly `player_samples.place_id` + `money_spent_round`) |
 | 8 | done | **Schema 2.6.0** — utility detail: `is_in_smoke` / `is_in_flames` flag bits and `flashes.victim_through_smoke` populated (geometric, calibrated), `damages.projectile_id` + `projectile_link` tie HE/burn/impact damage to the individual throw, and `infernos.parquet` + `inferno_fires.parquet` record where each fire burned and for how long. All additive; the aggregator reads none of it, so metrics are unchanged. Archive ≈ +0.4% |
+| 9 | done | **Schema 2.7.0** — `weapon_id` 0 is reserved for "unknown". Earlier versions also gave id 0 to the first weapon seen, so unattributed damage was read as that weapon. No column changes; older archives keep the ambiguity until re-converted |
 
 ---
 
