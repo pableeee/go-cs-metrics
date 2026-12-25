@@ -17,6 +17,21 @@ import (
 	"github.com/pable/go-cs-metrics/internal/model"
 )
 
+// hasFinalScore reports whether the scoreboard after the last round is one a
+// match can end on: 13 with at least two rounds of lead in regulation (MR12),
+// or 16, 19, ... with a lead of two to four in MR3 overtime.
+func hasFinalScore(rounds []csraw2.Round) bool {
+	if len(rounds) == 0 {
+		return false
+	}
+	last := rounds[len(rounds)-1]
+	win, lose := max(last.CTScoreAfter, last.TScoreAfter), min(last.CTScoreAfter, last.TScoreAfter)
+	if win == 13 {
+		return lose <= 11
+	}
+	return win > 13 && (win-13)%3 == 0 && win-lose >= 2 && win-lose <= 4
+}
+
 // ToRawMatch converts m into a model.RawMatch. The returned value is
 // owned by the caller; m is not retained.
 func ToRawMatch(m *csraw2.Match) (*model.RawMatch, error) {
@@ -33,6 +48,7 @@ func ToRawMatch(m *csraw2.Match) (*model.RawMatch, error) {
 		MatchDate:      m.Header.MatchDate,
 		MatchType:      m.Header.MatchType,
 		Tier:           m.Header.Tier,
+		Incomplete:     m.Header.Truncated && !hasFinalScore(m.Header.Rounds),
 		Tickrate:       m.Header.Tickrate,
 		TicksPerSecond: m.Header.Tickrate,
 		PlayerNames:    map[uint64]string{},

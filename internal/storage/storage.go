@@ -104,6 +104,8 @@ func Open(path string) (*DB, error) {
 		`ALTER TABLE player_round_stats ADD COLUMN pack_dist_avg_m REAL NOT NULL DEFAULT -1`,
 		`ALTER TABLE player_round_stats ADD COLUMN first_contact_sec REAL NOT NULL DEFAULT -1`,
 		`ALTER TABLE player_round_stats ADD COLUMN death_sec REAL NOT NULL DEFAULT -1`,
+		// Demos cut before the match reached a final score.
+		`ALTER TABLE demos ADD COLUMN incomplete INTEGER NOT NULL DEFAULT 0`,
 	}
 	for _, stmt := range altMigrations {
 		if _, err := conn.Exec(stmt); err != nil && !strings.Contains(err.Error(), "duplicate column") {

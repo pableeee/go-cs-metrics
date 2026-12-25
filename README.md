@@ -774,7 +774,7 @@ The query is passed as a single argument (quote it in the shell if it contains s
 
 | Table | Key columns |
 |-------|-------------|
-| `demos` | `hash`, `map_name`, `match_date`, `match_type`, `ct_score`, `t_score`, `tier`, `is_baseline`, `event_id` |
+| `demos` | `hash`, `map_name`, `match_date`, `match_type`, `ct_score`, `t_score`, `tier`, `is_baseline`, `event_id`, `incomplete` |
 | `player_match_stats` | `demo_hash`, `steam_id` (TEXT), `name`, `kills`, `assists`, `deaths`, `total_damage`, `rounds_played`, `kast_rounds`, `role`, `median_ttk_ms`, `median_ttd_ms`, … |
 | `player_round_stats` | `demo_hash`, `steam_id` (TEXT), `round_number`, `team`, `kills`, `damage`, `buy_type`, `is_post_plant`, `is_in_clutch`, `clutch_enemy_count`, … |
 | `player_weapon_stats` | `demo_hash`, `steam_id` (TEXT), `weapon`, `kills`, `headshot_kills`, `damage`, `hits`, `shots_fired`, `shots_visible`, `hits_visible`, `head_hits`, `head_hits_visible` |
@@ -863,6 +863,8 @@ The top 5 players by rounds played are selected. Fewer than 5 are padded with `1
 ```
 
 `generated_at` and `window_days` record when and over what period the file was produced. `latest_match_date` is the most recent match in the qualifying sample — useful for detecting stale exports. `demo_count` is the total number of qualifying demos used.
+
+> **Note:** demos cut before a final score (`demos.incomplete = 1`) have no known result. They are left out of `map_win_pct` and `matches_3m`, but their rounds still count towards side win rates and ratings. A map with only such demos is omitted.
 
 > **Note:** `players_rating2_3m` and `matches_3m` use HLTV's conventional `_3m` naming regardless of `--since`. The actual window is captured in `window_days`. A warning is printed to stderr when `--since` is not 90.
 
@@ -1191,6 +1193,7 @@ Default location: `~/.csmetrics/metrics.db` (SQLite, WAL mode, foreign keys on).
 | `t_score` | INTEGER | Rounds won by T |
 | `tier` | TEXT | Skill tier label (e.g. `faceit-5`); auto-populated from `event.json` sidecar if present |
 | `is_baseline` | INTEGER | 1 if reference corpus, 0 if personal match |
+| `incomplete` | INTEGER | 1 if the demo was cut before the match reached a final score; `export` leaves these demos out of `map_win_pct` and `matches_3m` |
 | `event_id` | TEXT | Event identifier from `event.json` sidecar (e.g. `iem_cologne_2025`); empty if unknown |
 
 **`player_match_stats`** — one row per player per demo, with all aggregated metrics (36 columns). Unique on `(demo_hash, steam_id)`.
@@ -1235,7 +1238,7 @@ Two ingestion paths feed the same pipeline:
                               │  *RawMatch
                               ▼
                ┌──────────────────────────────┐
-               │  aggregator (internal/       │  18-pass aggregation:
+               │  aggregator (internal/       │  19-pass aggregation:
                │  aggregator)                 │  trade annotation + timing,
                │                              │  opening kills, round W/L,
                │                              │  KAST, crosshair, duel engine,

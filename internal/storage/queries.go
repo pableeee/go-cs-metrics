@@ -63,11 +63,11 @@ func (db *DB) InsertDemo(summary model.MatchSummary, quickHash string) error {
 		qh = quickHash
 	}
 	_, err := db.conn.Exec(`
-		INSERT OR REPLACE INTO demos(hash, map_name, match_date, match_type, tickrate, ct_score, t_score, tier, is_baseline, event_id, quick_hash)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		INSERT OR REPLACE INTO demos(hash, map_name, match_date, match_type, tickrate, ct_score, t_score, tier, is_baseline, event_id, quick_hash, incomplete)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		summary.DemoHash, normalizeMapName(summary.MapName), summary.MatchDate, summary.MatchType,
 		summary.Tickrate, summary.CTScore, summary.TScore,
-		summary.Tier, boolInt(summary.IsBaseline), summary.EventID, qh,
+		summary.Tier, boolInt(summary.IsBaseline), summary.EventID, qh, boolInt(summary.Incomplete),
 	)
 	return err
 }

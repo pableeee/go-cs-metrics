@@ -170,6 +170,7 @@ type RawMatch struct {
 	MatchDate      string
 	MatchType      string
 	Tier           string // from the csraw2 header; "" for data paths without one
+	Incomplete     bool   // the demo was cut before the match reached a final score
 	Tickrate       float64
 	TicksPerSecond float64
 	Rounds         []RawRound
@@ -802,6 +803,7 @@ type MatchSummary struct {
 	TScore     int
 	Tier       string // e.g. "pro", "semi-pro", "faceit-5"; empty for personal matches
 	IsBaseline bool   // true for reference corpus demos
+	Incomplete bool   // the demo was cut before the match reached a final score
 	EventID    string // event identifier from demoget (e.g. "iem_cologne_2025"); empty if unknown
 }
 

@@ -196,6 +196,8 @@ func (db *DB) PopulationMeanRating(from, before time.Time, minRounds int) (float
 
 // MapWinOutcomes returns one WinOutcome per demo hash, using the roster player
 // with the most rounds_played as the anchor to determine the match result.
+// Demos cut before a final score (demos.incomplete) have no known result and
+// are left out.
 func (db *DB) MapWinOutcomes(steamIDs []string, demoHashes []string) ([]WinOutcome, error) {
 	if len(steamIDs) == 0 || len(demoHashes) == 0 {
 		return nil, nil
@@ -218,6 +220,7 @@ func (db *DB) MapWinOutcomes(steamIDs []string, demoHashes []string) ([]WinOutco
 		FROM player_match_stats
 		WHERE steam_id IN (%s)
 		  AND demo_hash IN (%s)
+		  AND demo_hash NOT IN (SELECT hash FROM demos WHERE incomplete = 1)
 		ORDER BY rounds_played DESC, steam_id ASC`,
 		idPH, hashPH)
 

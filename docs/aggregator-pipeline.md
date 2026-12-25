@@ -7,9 +7,9 @@ The aggregator transforms a parsed `RawMatch` into four output slices:
 - `[]PlayerWeaponStats` — one row per player per weapon
 - `[]PlayerDuelSegment` — one row per (player, weapon bucket, distance bin)
 
-The pipeline runs 18 sequential passes over the raw event data. Each pass reads from the raw events and/or the output of earlier passes. No pass modifies raw input.
+The pipeline runs 19 sequential passes over the raw event data. Each pass reads from the raw events and/or the output of earlier passes. No pass modifies raw input.
 
-This file documents passes 1–12 and 18 in detail. Passes 13–17 (flash events, save & assist annotation, HLTV-style flash assists, liveness, scan volatility) are summarised in `CLAUDE.md`, and Pass 17 is written up in `architecture.md`.
+This file documents passes 1–12, 18 and 19 in detail. Passes 13–17 (flash events, save & assist annotation, HLTV-style flash assists, liveness, scan volatility) are summarised in `CLAUDE.md`, and Pass 17 is written up in `architecture.md`.
 
 ---
 

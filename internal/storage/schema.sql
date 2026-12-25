@@ -9,7 +9,8 @@ CREATE TABLE IF NOT EXISTS demos (
     tier        TEXT NOT NULL DEFAULT '',
     is_baseline INTEGER NOT NULL DEFAULT 0,
     event_id    TEXT NOT NULL DEFAULT '',
-    quick_hash  TEXT
+    quick_hash  TEXT,
+    incomplete  INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE TABLE IF NOT EXISTS player_match_stats (

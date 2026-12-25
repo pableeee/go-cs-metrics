@@ -230,9 +230,9 @@ First-hit headshot rate per segment is reported with a 95% Wilson score confiden
 
 ---
 
-## Aggregator: Eighteen-Pass Algorithm
+## Aggregator: Nineteen-Pass Algorithm
 
-The aggregator makes eighteen sequential passes over the raw event data. (Passes 12–16 — death events, flash events, save/assist annotation, HLTV flash assists, and liveness — are summarized in CLAUDE.md; Passes 17 and 18 are documented below.)
+The aggregator makes nineteen sequential passes over the raw event data. (Passes 12–16 — death events, flash events, save/assist annotation, HLTV flash assists, and liveness — are summarized in CLAUDE.md; Passes 17 and 18 are documented below, and Pass 19 in `aggregator-pipeline.md`.)
 
 ### Pass 1 — Trade annotation
 
@@ -476,7 +476,7 @@ Additionally, the **frame-walk loop** inspects `m_bSpottedByMask` transitions ev
 Seven tables:
 
 ```
-demos                         (hash PK, map_name, date, type, tickrate, ct_score, t_score, tier, is_baseline, event_id)
+demos                         (hash PK, map_name, date, type, tickrate, ct_score, t_score, tier, is_baseline, event_id, incomplete)
   │
   ├── player_match_stats       (demo_hash FK, steam_id, ~35 aggregated metric columns)
   │                            UNIQUE(demo_hash, steam_id)
@@ -511,6 +511,7 @@ demos                         (hash PK, map_name, date, type, tickrate, ct_score
 - `tier` (e.g. `"faceit-5"`) is auto-populated from an `event.json` sidecar written by `cs-demo-downloader` if present in the demo directory; the `--tier` flag overrides it.
 - `event_id` is populated from the same sidecar (e.g. `"iem_cologne_2025"`); empty string if unknown.
 - `is_baseline INTEGER` — 1 for reference corpus demos, 0 for personal matches.
+- `incomplete INTEGER` — 1 when the demo is truncated and its last scoreboard is not a final score (MR12, MR3 overtime). `MapWinOutcomes` skips these demos. Demos stored before this column existed read 0 until `replay --force`.
 
 All tables use `CREATE TABLE IF NOT EXISTS`; new columns are added at startup via `ALTER TABLE ... ADD COLUMN ... DEFAULT` migrations (duplicate-column errors silently ignored). Indexes on frequently queried columns (`demos.match_date`; `steam_id` and `demo_hash` on all three child stats tables) are declared with `CREATE INDEX IF NOT EXISTS` in schema.sql — safe for both fresh and existing databases.
 
