@@ -11,6 +11,10 @@ type Header struct {
 	DemoinfocsVersion  string `json:"writer_demoinfocs_version,omitempty"`
 
 	DemoHash           string `json:"demo_hash"`
+	// Truncated: el demo terminó sin stop-marker (ErrUnexpectedEndOfDemo)
+	// pero con >=13 rounds parseados — típico del GOTV de qualifiers. Los
+	// rounds presentes son válidos; el score final puede estar incompleto.
+	Truncated          bool   `json:"truncated,omitempty"`
 	QuickHash          string `json:"quick_hash,omitempty"`
 	SourceDemSizeBytes int64  `json:"source_dem_size_bytes,omitempty"`
 	SourceDemMtime     string `json:"source_dem_mtime,omitempty"`
@@ -30,6 +34,14 @@ type Header struct {
 	// stable lowercase weapon name. Keys are stringified ids ("0", "1", ...)
 	// so the JSON object is portable; readers parse them back to uint8.
 	WeaponTable map[string]string `json:"weapon_table"`
+
+	// PlaceTable maps the uint8 place_id used in kill / damage / grenade
+	// throw / sample rows to the engine's Valve place name (the player
+	// pawn's m_szLastPlaceName, e.g. "BombsiteA", "TopofMid"). Keys are
+	// stringified ids like WeaponTable. Id 0 (PlaceUnknown) is reserved for
+	// "no place" and never appears as a key. Absent on archives older than
+	// schema 2.5.0, where every place_id column reads as 0. (Schema 2.5.0)
+	PlaceTable map[string]string `json:"place_table,omitempty"`
 }
 
 // Sampling captures the rules under which player_samples and
@@ -51,6 +63,19 @@ type Player struct {
 	Name         string `json:"name"`
 	StartingTeam string `json:"starting_team"` // "T" | "CT"
 	IsBot        bool   `json:"is_bot,omitempty"`
+
+	// Matchmaking rank as carried by the player controller (last non-zero
+	// value seen during the match). RankType: 11 = Premier rating,
+	// 12 = Competitive per-map skill group, 0 = hidden/none. Empty on pro
+	// GOTV demos and on archives older than schema 2.5.0.
+	Rank            int `json:"rank,omitempty"`
+	RankType        int `json:"rank_type,omitempty"`
+	CompetitiveWins int `json:"competitive_wins,omitempty"`
+	// End-of-match rank change (events.RankUpdate). RankUpdated tells a
+	// genuine 0 → 0 update apart from no update at all. (Schema 2.5.0)
+	RankUpdated bool `json:"rank_updated,omitempty"`
+	RankOld     int  `json:"rank_old,omitempty"`
+	RankNew     int  `json:"rank_new,omitempty"`
 }
 
 // Round is the metadata for one round.
@@ -119,6 +144,20 @@ type Kill struct {
 	VictimPitchDeg            int16  `parquet:"victim_pitch_deg"`
 	VictimViewDistance        uint16 `parquet:"victim_view_distance"`
 	KillerActiveWeaponID      uint8  `parquet:"killer_active_weapon_id"`
+	// Place ids (index into Header.PlaceTable) of killer and victim at the
+	// kill tick. 0 = unknown / world killer / pre-2.5.0 archive. (Schema 2.5.0)
+	KillerPlaceID uint8 `parquet:"killer_place_id"`
+	VictimPlaceID uint8 `parquet:"victim_place_id"`
+	// Exact killer / victim state at the kill tick (PlayerSample is only
+	// 16 Hz). Flags use the PlayerSample bitfield (alive, scoped, ducking,
+	// walking, in-air, blind, ...); all zero for a world killer and on
+	// pre-2.5.0 archives. VictimActiveWeaponID is what the victim held when
+	// they died (0 = unknown; before 2.7.0 it could also be a real weapon). (Schema 2.5.0)
+	KillerHP               uint8  `parquet:"killer_hp"`
+	KillerFlags            uint16 `parquet:"killer_flags"`
+	VictimFlags            uint16 `parquet:"victim_flags"`
+	VictimActiveWeaponID   uint8  `parquet:"victim_active_weapon_id"`
+	VictimFlashRemainingMS uint16 `parquet:"victim_flash_remaining_ms"`
 }
 
 // Damage is one row per player_hurt event.
@@ -142,6 +181,17 @@ type Damage struct {
 	VictimPosX      float32 `parquet:"victim_pos_x"`
 	VictimPosY      float32 `parquet:"victim_pos_y"`
 	VictimPosZ      float32 `parquet:"victim_pos_z"`
+	// Place ids of attacker and victim at the hurt tick. 0 = unknown /
+	// world attacker / pre-2.5.0 archive. (Schema 2.5.0)
+	AttackerPlaceID uint8 `parquet:"attacker_place_id"`
+	VictimPlaceID   uint8 `parquet:"victim_place_id"`
+	// ProjectileID is the thrown grenade that caused this damage: the same id
+	// as GrenadeThrow.ProjectileID. Set for HE blasts, molotov/incendiary
+	// burns and the ~1 hp impact hits of any grenade; 0 = none / unknown /
+	// pre-2.6.0 archive. ProjectileLink says how sure the match is (see the
+	// ProjectileLink* constants). (Schema 2.6.0)
+	ProjectileID   uint32 `parquet:"projectile_id"`
+	ProjectileLink uint8  `parquet:"projectile_link"`
 }
 
 // WeaponFire is one row per shot fired (continuous fire = many rows).
@@ -176,7 +226,10 @@ type Flash struct {
 	VictimPosZ         int16  `parquet:"victim_pos_z"`
 	VictimYawDeg       int16  `parquet:"victim_yaw_deg"`
 	VictimPitchDeg     int16  `parquet:"victim_pitch_deg"`
-	VictimThroughSmoke bool   `parquet:"victim_through_smoke"`
+	// VictimThroughSmoke: the straight line from the flash to the victim's
+	// eyes crosses the core of an opaque smoke. Smoke only, walls are not
+	// considered. Always false before schema 2.6.0.
+	VictimThroughSmoke bool `parquet:"victim_through_smoke"`
 }
 
 // FirstSight is one row per crosshair-placement event.
@@ -216,10 +269,14 @@ type GrenadeThrow struct {
 	ThrowVelZ     int16  `parquet:"throw_vel_z"`
 	IsJumpThrow   bool   `parquet:"is_jumpthrow"`
 	ProjectileID  uint32 `parquet:"projectile_id"`
+	// Place id of the thrower at the throw tick. 0 = unknown / pre-2.5.0.
+	// (Schema 2.5.0)
+	ThrowerPlaceID uint8 `parquet:"thrower_place_id"`
 }
 
 // GrenadeDetonate is one row per smoke pop / HE detonate / flash detonate /
-// molotov ignition.
+// molotov ignition. ProjectileID is 0 on molotov rows (the engine event only
+// names the fire entity); use Inferno.ProjectileID for those.
 type GrenadeDetonate struct {
 	Tick         int32  `parquet:"tick"`
 	Round        int16  `parquet:"round"`
@@ -314,6 +371,12 @@ type PlayerSample struct {
 	VisibleEnemiesMask   uint16 `parquet:"visible_enemies_mask"`
 	LastShotTickOffset   uint8  `parquet:"last_shot_tick_offset"`
 	LastDamageTickOffset uint8  `parquet:"last_damage_tick_offset"`
+	// PlaceID is the player's current place (index into Header.PlaceTable).
+	// 0 = unknown / pre-2.5.0 archive. (Schema 2.5.0)
+	PlaceID uint8 `parquet:"place_id"`
+	// MoneySpentRound is the controller's m_iCashSpentThisRound (refunds
+	// reduce it). 0 on pre-2.5.0 archives. (Schema 2.5.0)
+	MoneySpentRound uint16 `parquet:"money_spent_round"`
 }
 
 // ProjectileSample is one tick-sampled state row for an in-flight grenade
@@ -336,6 +399,59 @@ type ProjectileSample struct {
 	DefuseProgressPct uint8  `parquet:"defuse_progress_pct"`
 }
 
+// InventoryItem is one item held by one player at one snapshot moment
+// (see the Inventory* reason constants). A snapshot is the set of rows
+// sharing (tick, player_slot, reason); a player holding nothing emits no
+// rows. Items come from the engine inventory (weapons, grenades, knife, C4,
+// taser); defuse kit and armor are not inventory entities in CS2, so they
+// are synthesised as rows for the "Defuse Kit", "Kevlar Vest" or
+// "Kevlar + Helmet" weapon_table entries. Count is the number of units held
+// (2 for a double flashbang), 1 otherwise. ClipAmmo is 0 for grenades and
+// equipment. Reserve ammo is deliberately not recorded: demoinfocs v5's
+// Equipment.AmmoReserve() returns implausible values on CS2 demos (the
+// same defect affects PlayerSample.ReserveAmmo). The stream is absent on archives older than
+// schema 2.5.0. (Schema 2.5.0)
+type InventoryItem struct {
+	Tick        int32  `parquet:"tick"`
+	Round       int16  `parquet:"round"`
+	PlayerSlot  uint8  `parquet:"player_slot"`
+	Reason      uint8  `parquet:"reason"`
+	WeaponID    uint8  `parquet:"weapon_id"`
+	Count       uint8  `parquet:"count"`
+	ClipAmmo    uint8  `parquet:"clip_ammo"`
+}
+
+// Inferno is one row per molotov/incendiary fire on the ground. Tick is the
+// ignition tick and EndTick the first tick with no flame burning, whatever
+// put it out (burn-out, smoke, round reset, end of demo). FireCount is the
+// number of InfernoFire rows, i.e. flames that ever burned. (Schema 2.6.0)
+type Inferno struct {
+	Tick         int32  `parquet:"tick"`
+	Round        int16  `parquet:"round"`
+	InfernoID    uint32 `parquet:"inferno_id"`    // 1-based, unique within the match
+	ProjectileID uint32 `parquet:"projectile_id"` // joins GrenadeThrow; 0 = unknown
+	ThrowerSlot  int8   `parquet:"thrower_slot"`  // -1 = unknown
+	IsIncendiary bool   `parquet:"is_incendiary"` // CT incendiary; false = T molotov
+	EndTick      int32  `parquet:"end_tick"`
+	PosX         int16  `parquet:"pos_x"`
+	PosY         int16  `parquet:"pos_y"`
+	PosZ         int16  `parquet:"pos_z"`
+	FireCount    uint8  `parquet:"fire_count"`
+}
+
+// InfernoFire is one flame of an Inferno: where it burned and for how long.
+// Flames do not move, so an inferno's burning area at tick t is the set of
+// its flames with Tick <= t < EndTick. (Schema 2.6.0)
+type InfernoFire struct {
+	Tick      int32  `parquet:"tick"`
+	Round     int16  `parquet:"round"`
+	InfernoID uint32 `parquet:"inferno_id"`
+	EndTick   int32  `parquet:"end_tick"`
+	PosX      int16  `parquet:"pos_x"`
+	PosY      int16  `parquet:"pos_y"`
+	PosZ      int16  `parquet:"pos_z"`
+}
+
 // Match aggregates everything that goes into one .csraw2.tar archive.
 // All slices may be nil/empty; the writer still emits a parquet file with
 // the schema for each stream so readers always see a consistent layout.
@@ -355,4 +471,7 @@ type Match struct {
 	ChatCommands       []ChatCommand
 	PlayerSamples      []PlayerSample
 	ProjectileSamples  []ProjectileSample
+	Inventory          []InventoryItem // schema 2.5.0; nil on older archives
+	Infernos           []Inferno       // schema 2.6.0; nil on older archives
+	InfernoFires       []InfernoFire   // schema 2.6.0; nil on older archives
 }

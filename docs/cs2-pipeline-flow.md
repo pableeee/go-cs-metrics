@@ -162,6 +162,10 @@ comma-split player names (col 4, markdown links unwrapped).
 | `--limit` | 0 | Download at most N demos (0 = no limit) |
 | `--reresolve` | false | Force re-resolution of all matches with no demo yet (overrides the time-bounded auto-retry) |
 | `--dry-run` | false | Print planned work without downloading |
+| `--cf-clearance` | (none) | Manually seed a `cf_clearance` cookie from a browser that passed HLTV's Cloudflare JS challenge (env: `DEMOGET_CF_CLEARANCE`). Also on `retry`. |
+| `--cf-ua` | (none) | Exact User-Agent of the browser the cookie came from — the cookie is bound to IP + UA (env: `DEMOGET_CF_UA`). Also on `retry`. |
+| `--cf-browser` | autodetect | Browser binary for the automatic challenge solver (env: `DEMOGET_CF_BROWSER`; default: Windows Chrome under WSL). Also on `retry`. |
+| `--no-cf-solver` | false | Disable the automatic browser-based challenge solver. Also on `retry`. |
 
 ### Caveats
 
@@ -175,6 +179,17 @@ comma-split player names (col 4, markdown links unwrapped).
   to force a re-check of all demo-less matches (e.g. for a finished older event whose
   demos appeared late).
 - `--dir` mode only finds demos in the specific event subdirectory, not recursively.
+- **Cloudflare JS challenge (since Oct 2026):** all `*.hltv.org` hosts serve a managed
+  challenge that no plain HTTP client passes (HTTP 403, "Just a moment..."). demoget
+  solves it automatically by briefly opening a real Chrome window (headless is
+  detected and fails), harvesting the `cf_clearance` cookie via DevTools, and
+  re-solving when it expires mid-run. When the demo CDN rejects even a fresh
+  clearance (it escalates during live events), demoget downloads those files with
+  the real Chrome itself. Expect Chrome windows to appear during syncs — brief for
+  solves, open for the duration of a download in fallback mode.
+  `--no-cf-solver` disables this; `--cf-clearance`/`--cf-ua` seed a manual cookie;
+  `demoget cf-solve` prints export lines for other tools. See cs-demo-downloader's
+  CLAUDE.md for details.
 
 ---
 
@@ -189,6 +204,29 @@ Reads the actual match date from each RAR filename (HLTV encodes it there) and
 sets the `.dem` file's mtime accordingly. `go-cs-metrics parse` uses file mtime
 as `match_date` — incorrect mtimes produce wrong `match_date` values in the DB,
 silently breaking `--since` filtering in `export`.
+
+#### The mtime timezone contract
+
+`touch-dates` parses `YYYY-MM-DD` from the RAR filename with `time.Parse`, which
+yields **midnight UTC** of that day, and writes it as the mtime. Every reader must
+therefore interpret the mtime **in UTC**:
+
+```go
+fi.ModTime().UTC().Format("2006-01-02")   // correct
+fi.ModTime().Format("2006-01-02")         // WRONG — shifts a day west of UTC
+```
+
+Reading it in local time moves `match_date` one day earlier in any negative-offset
+zone (e.g. UTC-3), because midnight UTC is 21:00 the previous day locally. This was
+a live bug in `parserv2.go` until 2026-08-21: it shifted **2201 of 2244 demos** by
+one day, and because backtests pick their cutoff by market date, the shift silently
+let a match's own demos into the model that predicted it. Regression test:
+`internal/parserv2.TestMatchDateIsUTC`.
+
+The 43 unshifted demos are the ones whose mtime is a real CS2 write time later than
+03:00 UTC — a reminder that a blanket `+1 day` repair is wrong. The authoritative
+value is `source_dem_mtime` in each `.csraw2.tar` header, which is always stored in
+UTC and lets `match_date` be recomputed exactly.
 
 ### When to run
 
@@ -284,7 +322,15 @@ Per-stream parquet is zstd-compressed internally; the tar is for filesystem
 ergonomics, not extra compression. Streams: `kills`, `damages`,
 `weapon_fires`, `flashes`, `first_sights`, `grenade_throws`,
 `grenade_detonations`, `bomb_actions`, `item_pickups`, `item_drops`,
-`equip_changes`, `chat_commands`, `player_samples`, `projectile_samples`.
+`equip_changes`, `chat_commands`, `player_samples`, `projectile_samples`,
+(schema 2.5.0+) `inventory`, and (schema 2.6.0+) `infernos` and
+`inferno_fires`. Schema 2.5.0 also added Valve place-name ids
+(`header.place_table`) on kills, damages, grenade throws and samples, exact
+killer/victim state on kills, `money_spent_round` on samples, and player rank
+metadata in the header. Schema 2.6.0 added the link from each grenade damage
+row to its throw (`damages.projectile_id`), the burned area of every
+molotov/incendiary, and populated the in-smoke / in-flames sample flags. All
+additive, older archives still load.
 Full schema: `docs/csraw-v2-spec.md`.
 
 ### Key flags
@@ -384,6 +430,13 @@ Same as `parse` — writes to `metrics.db` tables: `demos`, `player_match_stats`
 1. **Qualifying demos**: demos where ≥ `quorum` roster players appear within `--since` days.
 2. **Temporal weights**: `w(demo) = exp(-ln(2) / halfLife * days_before_refDate)`.
 3. **Tier factor**: shrinks win-rate deviations toward 0.50 for non-top-tier event demos.
+   Top-tier `event_id` prefixes (keep in sync with `cs2-trade/pipeline.py`): `iem_`,
+   `esl_pro_league_`, `esl_one_`, `blast_`, `blasttv_`, `pgl_`, `faceit_major_`,
+   `major_`, `starladder_`, `esports_world_cup_`.
+   ⚠ `event_id` is read from the `event.json` sidecar in the demo directory at parse
+   time; demos parsed without a sidecar get `event_id = ''` (counted as regional).
+   Re-running `parse --dir` after adding the sidecar backfills `event_id` on
+   quick-hash-skipped demos without re-parsing.
 4. **Per-map stats**: `MapWinOutcomes` + `RoundSideStatsByDemo` → weighted win%/CT%/T%.
 5. **Player ratings**: HLTV Rating 2.0 proxy per player, weighted by rounds played.
    - **Optional shrinkage** (`--rating-shrink-rounds K > 0`): each player's rating is
@@ -470,6 +523,14 @@ When both team JSONs contain `vrs_global_rank` fields:
 > over VRS stratification** (2026-07-07: monotonically *worsens* held-out logloss on the
 > deployed `strat_rank_gate=20` model — VRS already absorbs the Major-favorite effect),
 > so it ships **disabled**. Retained for a future re-test if the corpus gains ≥2 Majors.
+
+> **Gate fallback (`strat_gate_fallback_rank`, default 0):** what the gate collapses
+> TO when both teams are ranked ≤ `strat_rank_gate`. 0 = legacy all-demos base stats;
+> 30 = the vs_top30 stratum, excluding farm games vs sub-top-30 opposition. Added
+> 2026-08-20 after the EWC B8 case: a borderline top-20 team's base stats were
+> inflated by open-event farm wins, and the gate fed those to the sim (B8 67% vs
+> Spirit; vs_top30 strata said 24–48% on the same maps). Requires a current vrs.db —
+> run `go-cs-metrics vrs-sync` regularly or gate decisions use stale ranks.
 
 ### Interactive web UI (`simbo3 serve`)
 

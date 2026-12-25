@@ -40,6 +40,9 @@ func TestRoundTrip(t *testing.T) {
 	checkSlice(t, "chat_commands", src.ChatCommands, got.ChatCommands)
 	checkSlice(t, "player_samples", src.PlayerSamples, got.PlayerSamples)
 	checkSlice(t, "projectile_samples", src.ProjectileSamples, got.ProjectileSamples)
+	checkSlice(t, "inventory", src.Inventory, got.Inventory)
+	checkSlice(t, "infernos", src.Infernos, got.Infernos)
+	checkSlice(t, "inferno_fires", src.InfernoFires, got.InfernoFires)
 }
 
 // TestEmptyStreams confirms that a Match with no event rows still writes
@@ -120,6 +123,7 @@ func minimalHeader() Header {
 				Winner: "T", CTScoreAfter: 0, TScoreAfter: 1, Phase: "regulation"},
 		},
 		WeaponTable: map[string]string{"0": "knife", "1": "glock", "7": "ak47"},
+		PlaceTable:  map[string]string{"1": "TSpawn", "2": "BombsiteA"},
 	}
 }
 
@@ -136,6 +140,7 @@ func newSyntheticMatch() *Match {
 				KillerYawDeg:          4500, KillerPitchDeg: -100,
 				VictimYawDeg:          -13500, VictimPitchDeg: 200,
 				VictimViewDistance:    150, KillerActiveWeaponID: 7,
+				KillerPlaceID:         1, VictimPlaceID: 2,
 			},
 		},
 		Damages: []Damage{
@@ -144,6 +149,12 @@ func newSyntheticMatch() *Match {
 				HealthDamage: 36, ArmorDamage: 9, PreDamageHP: 100, PostDamageHP: 64,
 				PreDamageArmor: 100, PostDamageArmor: 91, HitGroup: HitGroupChest,
 				AttackerPosX: 100, VictimPosX: 110,
+				AttackerPlaceID: 1, VictimPlaceID: 2,
+			},
+			{
+				Tick: 520, Round: 1, AttackerSlot: 0, VictimSlot: 1, WeaponID: 1,
+				HealthDamage: 8, IsUtility: true,
+				ProjectileID: 1002, ProjectileLink: ProjectileLinkUnique,
 			},
 		},
 		WeaponFires: []WeaponFire{
@@ -164,7 +175,7 @@ func newSyntheticMatch() *Match {
 		GrenadeThrows: []GrenadeThrow{
 			{Tick: 250, Round: 1, ThrowerSlot: 0, GrenadeType: GrenadeFlash,
 				ThrowPosX: 90, ThrowPosY: 190, ThrowVelX: 100, ThrowVelY: 50,
-				IsJumpThrow: true, ProjectileID: 1001},
+				IsJumpThrow: true, ProjectileID: 1001, ThrowerPlaceID: 1},
 		},
 		GrenadeDetonations: []GrenadeDetonate{
 			{Tick: 290, Round: 1, ProjectileID: 1001, GrenadeType: GrenadeFlash,
@@ -194,7 +205,8 @@ func newSyntheticMatch() *Match {
 				PosX: 90, PosY: 190, PosZ: 64, YawDeg: 4500, HP: 100, Armor: 100,
 				Flags: FlagAlive | FlagHasHelmet, ActiveWeaponID: 7,
 				ClipAmmo: 30, ReserveAmmo: 90, Money: 800, EquipValue: 4700,
-				VisibleEnemiesMask: 0b0010, LastShotTickOffset: 255, LastDamageTickOffset: 255},
+				VisibleEnemiesMask: 0b0010, LastShotTickOffset: 255, LastDamageTickOffset: 255,
+				PlaceID: 1},
 			{Tick: 348, Round: 1, PlayerSlot: 1, DensityTier: DensityEventWindow,
 				Team: TeamCT,
 				PosX: 110, PosY: 210, PosZ: 64, YawDeg: -13500, HP: 100, Armor: 100,
@@ -209,6 +221,20 @@ func newSyntheticMatch() *Match {
 				Subtype: GrenadeFlash, OwnerSlot: 0,
 				PosX: 95, PosY: 195, PosZ: 70, VelX: 100, VelY: 50, VelZ: 30,
 				FuseRemainingMS: 1500},
+		},
+		Inventory: []InventoryItem{
+			{Tick: 200, Round: 1, PlayerSlot: 0, Reason: InventoryFreezeEnd,
+				WeaponID: 7, Count: 1, ClipAmmo: 30},
+			{Tick: 350, Round: 1, PlayerSlot: 1, Reason: InventoryDeath,
+				WeaponID: 1, Count: 2},
+		},
+		Infernos: []Inferno{
+			{Tick: 500, Round: 1, InfernoID: 1, ProjectileID: 1002, ThrowerSlot: 0,
+				EndTick: 950, PosX: 300, PosY: -400, PosZ: 10, FireCount: 2},
+		},
+		InfernoFires: []InfernoFire{
+			{Tick: 500, Round: 1, InfernoID: 1, EndTick: 950, PosX: 300, PosY: -400, PosZ: 10},
+			{Tick: 503, Round: 1, InfernoID: 1, EndTick: 700, PosX: 340, PosY: -390, PosZ: 8},
 		},
 	}
 }

@@ -75,6 +75,9 @@ func main() {
 		{"chat_commands", len(m.ChatCommands)},
 		{"player_samples", len(m.PlayerSamples)},
 		{"projectile_samples", len(m.ProjectileSamples)},
+		{"inventory", len(m.Inventory)},
+		{"infernos", len(m.Infernos)},
+		{"inferno_fires", len(m.InfernoFires)},
 	}
 	for _, r := range rowsRows {
 		fmt.Printf("  %-22s %d\n", r.name, r.count)

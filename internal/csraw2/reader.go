@@ -134,6 +134,21 @@ func decodeMatch(files map[string][]byte) (*Match, error) {
 	if m.ProjectileSamples, err = readStream[ProjectileSample](files, StreamProjectileSamples); err != nil {
 		return nil, err
 	}
+	// Added in schema 2.5.0: older archives have no inventory stream and
+	// readStream returns nil for a missing entry. Columns added to existing
+	// streams in 2.5.0 (place ids) decode as 0 from older files because
+	// parquet-go fills struct fields absent from the file schema with their
+	// zero value.
+	if m.Inventory, err = readStream[InventoryItem](files, StreamInventory); err != nil {
+		return nil, err
+	}
+	// Added in schema 2.6.0; nil from older archives, like Inventory.
+	if m.Infernos, err = readStream[Inferno](files, StreamInfernos); err != nil {
+		return nil, err
+	}
+	if m.InfernoFires, err = readStream[InfernoFire](files, StreamInfernoFires); err != nil {
+		return nil, err
+	}
 
 	return m, nil
 }
