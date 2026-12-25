@@ -259,7 +259,8 @@ cleanup must check for each archive individually.
 > **demoinfocs v5:** parsing uses the unreleased `demoinfocs-golang/v5`.
 > CS2's April 2026 demo-format change panics v4.5.1 (`unable to find existing
 > entity`); the fix is only on v5. Player velocity is derived from the
-> inter-frame position delta (v5 dropped `Player.Velocity()`), and the map
+> inter-frame position delta over the ticks between the two frames (v5 dropped
+> `Player.Velocity()`; demos do not always store one frame per tick), and the map
 > name is captured from the `CSVCMsg_ServerInfo` net message (v5 dropped the
 > public `Parser.Header()`).
 
