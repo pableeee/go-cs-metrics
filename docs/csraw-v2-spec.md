@@ -154,6 +154,8 @@ Match-level metadata. Small; fully read into memory at aggregator start.
   "quick_hash": "sha256:…",         // first 64 KB SHA-256 (matches v1 quick-hash)
   "source_dem_size_bytes": 487123456,
   "source_dem_mtime": "2025-07-29T19:14:00Z",
+  "truncated": true,                // omitted when false: the demo ended without a stop marker
+                                    // after at least 13 finished rounds; later rounds may be missing
 
   "tier": "pro",                    // "pro" | "faceit-5" | …
   "match_type": "competitive",

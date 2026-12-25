@@ -241,6 +241,9 @@ func runExport(_ *cobra.Command, _ []string) error {
 		if err != nil {
 			return fmt.Errorf("map win outcomes for %s: %w", mapName, err)
 		}
+		if len(outcomes) == 0 {
+			continue // only incomplete demos: no known result on this map
+		}
 
 		mapWinPct := weightedMapWinPct(outcomes, weights)
 		n := len(outcomes)

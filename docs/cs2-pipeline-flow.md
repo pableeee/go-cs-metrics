@@ -39,7 +39,7 @@ demoget touch-dates --out ~/demos/pro
     │  fixes .dem mtimes to actual match dates encoded in RAR filenames
     ▼
 go-cs-metrics parse --dir ~/demos/pro/<event-slug>/ --tier pro   ← direct path
-    │  18-pass aggregator → player/round/weapon/duel stats
+    │  19-pass aggregator → player/round/weapon/duel stats
     │  storage: ~/.csmetrics/metrics.db
     │
     │   ── OR (recommended for long-term storage) ──
@@ -54,7 +54,7 @@ go-cs-metrics convert --dir ~/demos/pro/<event-slug>/ --tier pro
     │
     ▼
 go-cs-metrics replay --dir ~/demos/pro/<event-slug>/
-    │  reads .csraw2.tar → csraw2bridge → 18-pass aggregator → metrics.db
+    │  reads .csraw2.tar → csraw2bridge → 19-pass aggregator → metrics.db
     │  fast, low RAM; supports --workers > 1
     ▼
 go-cs-metrics export --roster <team>-roster.json --since 90 --quorum 3 --out <team>.json
@@ -360,7 +360,7 @@ GOMEMLIMIT=4294967296 ./go-cs-metrics convert --dir ~/demos/pro/iem_cologne_2025
 
 Reads `.csraw2.tar` files produced by `convert`, runs them through the
 `csraw2bridge` adapter to produce a `model.RawMatch`, and feeds that through
-the 18-pass aggregator into `metrics.db`. Much faster and lower memory than
+the 19-pass aggregator into `metrics.db`. Much faster and lower memory than
 `parse` because no demoinfocs work is needed — only parquet decode and
 aggregation.
 
@@ -642,6 +642,14 @@ Community formula, expect ±0.05–0.10 vs. official HLTV.
 ### Small Map Samples
 Maps with `matches_3m < 5` default heavily toward 0.50 prior (shrinkage k=10).
 Stratified strata with fewer than 2 qualifying matches are omitted entirely.
+
+### Truncated Demos
+Qualifier GOTV demos often end without a stop marker. `convert` and `parse` accept them
+once 13 rounds have finished and set `truncated` in the archive header. If the last
+scoreboard is not a final score, the demo is stored with `demos.incomplete = 1` and
+`export` / `backtest-dataset` leave it out of `map_win_pct` and `matches_3m`. Its rounds
+still count towards side win rates and ratings. Truncated demos ingested before this
+column existed need `replay --force` (no re-convert).
 
 ### top10 Stratum Activation
 The `vs_top10` stratum only activates when a team has faced VRS top-10 opponents

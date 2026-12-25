@@ -215,6 +215,9 @@ func buildBTTeamStats(db *storage.DB, rosterPath string, since, before time.Time
 		if err != nil {
 			return nil, fmt.Errorf("map win outcomes %s: %w", mapName, err)
 		}
+		if len(outcomes) == 0 {
+			continue // only incomplete demos: no known result on this map
+		}
 		mapWinPct := weightedMapWinPct(outcomes, weights)
 		n := len(outcomes)
 

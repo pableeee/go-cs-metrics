@@ -99,11 +99,7 @@ func ParseDemoV2(path, tier, matchType string) (*csraw2.Match, error) {
 	s.match.Header.SourceDemMtime = fi.ModTime().UTC().Format(time.RFC3339)
 	s.match.Header.Tier = tier
 	s.match.Header.MatchType = matchType
-	// .UTC() no es opcional: demoget touch-dates fija el mtime a medianoche UTC
-	// del día del partido, así que leerlo en hora local corre la fecha un día
-	// hacia atrás en cualquier huso al oeste de Greenwich (UTC-3 acá). Debe
-	// coincidir con SourceDemMtime arriba, que ya se guarda en UTC.
-	s.match.Header.MatchDate = fi.ModTime().UTC().Format("2006-01-02")
+	s.match.Header.MatchDate = matchDate(fi.ModTime())
 	s.match.Header.Sampling = csraw2.Sampling{
 		BaselineHz:             BaselineHz,
 		EventWindowHz:          EventWindowHz,
@@ -119,11 +115,7 @@ func ParseDemoV2(path, tier, matchType string) (*csraw2.Match, error) {
 	for {
 		ok, err := p.ParseNextFrame()
 		if err != nil {
-			// El GOTV de qualifiers suele cortar el demo sin stop-marker.
-			// demoinfocs lo reporta como ErrUnexpectedEndOfDemo, pero los rounds
-			// ya parseados son válidos. Aceptar solo si hay al menos un mapa
-			// plausible (>=13 rounds) para no ingerir fragmentos.
-			if errors.Is(err, demoinfocs.ErrUnexpectedEndOfDemo) && s.roundNumber >= 13 {
+			if acceptTruncated(err, len(s.match.Header.Rounds)) {
 				s.match.Header.Truncated = true
 				break
 			}
@@ -199,6 +191,25 @@ func (s *state) updatePrevPositions(tick int, players []*common.Player) {
 		}
 		s.prevPos[pl.SteamID64] = prevPosition{pos: pl.Position(), tick: tick}
 	}
+}
+
+// matchDate derives the match date from the demo's mtime. It must read the
+// mtime in UTC: demoget touch-dates sets it to midnight UTC of the match day,
+// so local time gives the previous day anywhere west of Greenwich.
+func matchDate(mtime time.Time) string {
+	return mtime.UTC().Format("2006-01-02")
+}
+
+// minTruncatedRounds is the fewest rounds a finished MR12 map can have.
+const minTruncatedRounds = 13
+
+// acceptTruncated reports whether a demo that failed with err is still worth
+// keeping. Qualifier GOTV demos often end without a stop marker, which
+// demoinfocs reports as ErrUnexpectedEndOfDemo although the rounds parsed so
+// far are valid. finishedRounds counts rounds that reached RoundEnd, so
+// fragments shorter than any complete map are rejected.
+func acceptTruncated(err error, finishedRounds int) bool {
+	return errors.Is(err, demoinfocs.ErrUnexpectedEndOfDemo) && finishedRounds >= minTruncatedRounds
 }
 
 // hashAll computes a SHA-256 over the entire reader at its current

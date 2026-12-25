@@ -178,15 +178,16 @@ func runReplay(cmd *cobra.Command, args []string) error {
 			demoTier = raw.Tier
 		}
 		summary := model.MatchSummary{
-			DemoHash:  raw.DemoHash,
-			MapName:   raw.MapName,
-			MatchDate: raw.MatchDate,
-			MatchType: raw.MatchType,
-			Tickrate:  raw.Tickrate,
-			CTScore:   ctScore,
-			TScore:    tScore,
-			Tier:      demoTier,
-			EventID:   effectiveEventID,
+			DemoHash:   raw.DemoHash,
+			MapName:    raw.MapName,
+			MatchDate:  raw.MatchDate,
+			MatchType:  raw.MatchType,
+			Tickrate:   raw.Tickrate,
+			CTScore:    ctScore,
+			TScore:     tScore,
+			Tier:       demoTier,
+			EventID:    effectiveEventID,
+			Incomplete: raw.Incomplete,
 		}
 
 		if err := db.InsertDemo(summary, res.quickHash); err != nil {

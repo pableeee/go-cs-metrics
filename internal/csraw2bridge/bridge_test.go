@@ -264,3 +264,33 @@ func newSyntheticMatch() *csraw2.Match {
 		},
 	}
 }
+
+func TestToRawMatch_Incomplete(t *testing.T) {
+	for _, c := range []struct {
+		truncated bool
+		ct, tt    int
+		want      bool
+	}{
+		{true, 9, 4, true},
+		{true, 12, 12, true},
+		{true, 13, 12, true}, // first overtime round
+		{true, 15, 14, true},
+		{true, 13, 11, false},
+		{true, 3, 13, false},
+		{true, 16, 14, false},
+		{true, 17, 19, false},
+		{false, 9, 4, false}, // only truncated demos are in doubt
+	} {
+		m := newSyntheticMatch()
+		m.Header.Truncated = c.truncated
+		last := &m.Header.Rounds[len(m.Header.Rounds)-1]
+		last.CTScoreAfter, last.TScoreAfter = c.ct, c.tt
+		raw, err := ToRawMatch(m)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if raw.Incomplete != c.want {
+			t.Errorf("truncated=%v %d-%d: Incomplete = %v, want %v", c.truncated, c.ct, c.tt, raw.Incomplete, c.want)
+		}
+	}
+}
