@@ -335,7 +335,7 @@ Open the output file in any modern browser. For each matching round the viewer s
 - **Controls**: play/pause, timeline scrubber, 0.5×/1×/2×/4× speed
 - **Kill feed**: kills shown as they happen, with weapon and headshot indicator
 
-The `--radar-dir` flag points to the directory containing `<mapname>.png` files. The default path is `~/git/cs/cs-demo-viewer/internal/maps/overviews`. Multi-level maps (de_nuke, de_vertigo, de_train) use `<mapname>_lower.png` when available.
+The `--radar-dir` flag points to the directory containing `<mapname>.png` files. The default path is `~/git/cs/cs-demo-viewer/internal/maps/overviews`. Multi-level maps (de_nuke, de_vertigo, de_train) use `<mapname>_lower.png` when available. Player positions are drawn on: de_ancient, de_anubis, de_cache, de_dust2, de_inferno, de_mirage, de_nuke, de_overpass, de_train, de_vertigo.
 
 The `--limit N` flag caps how many clips are embedded in the viewer (default 200). Rounds beyond the limit still appear in the text table or CSV output.
 

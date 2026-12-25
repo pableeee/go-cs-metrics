@@ -21,6 +21,7 @@ var queryTemplateHTML string
 var queryMapMetas = map[string]queryMapMeta{
 	"de_ancient":  {PosX: -2953, PosY: 2164, Scale: 5.0},
 	"de_anubis":   {PosX: -2796, PosY: 3328, Scale: 5.22},
+	"de_cache":    {PosX: -2000, PosY: 3250, Scale: 5.5},
 	"de_dust2":    {PosX: -2476, PosY: 3239, Scale: 4.4},
 	"de_inferno":  {PosX: -2087, PosY: 3870, Scale: 4.9},
 	"de_mirage":   {PosX: -3230, PosY: 1713, Scale: 5.0},
