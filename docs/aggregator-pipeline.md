@@ -215,7 +215,7 @@ All non-one-tap TTK samples per player are sorted and the median is taken. Same 
 **Input:** `raw.WeaponFires`
 **Output:** Updates `matchStats[i].CounterStrafePercent`
 
-For each player, all `RawWeaponFire` events are scanned. A shot is counted as counter-strafed if `HorizontalSpeed ≤ 34.0` Hammer units/s — approximately the threshold below which a player has sufficiently decelerated after releasing a strafe key for the engine to register maximum accuracy. `HorizontalSpeed` is captured in the parser at the exact WeaponFire tick via `e.Shooter.Velocity()`.
+For each player, all `RawWeaponFire` events are scanned. A shot is counted as counter-strafed if `HorizontalSpeed ≤ 34.0` Hammer units/s — approximately the threshold below which a player has sufficiently decelerated after releasing a strafe key for the engine to register maximum accuracy. `HorizontalSpeed` is measured in the parser at the WeaponFire tick: the distance moved since the previous frame, divided by the ticks between the two frames (demos do not always store one frame per tick).
 
 ```
 CounterStrafePercent = strafedShots / totalShots * 100

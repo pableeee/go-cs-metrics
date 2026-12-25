@@ -327,7 +327,7 @@ For each kill, uses the weapon-fire index (`wfIdx`) to find the **first shot fir
 
 ### Pass 11 — Counter-strafe %
 
-Scans `raw.WeaponFires` per player. Each shot where `HorizontalSpeed ≤ 34.0` u/s (captured at fire tick via `e.Shooter.Velocity()`) is counted as counter-strafed. `CounterStrafePercent = strafed / total * 100`. Utility/knife fires are excluded by the parser.
+Scans `raw.WeaponFires` per player. Each shot where `HorizontalSpeed ≤ 34.0` u/s (measured at the fire tick from the position change since the previous frame, over the ticks between them) is counted as counter-strafed. `CounterStrafePercent = strafed / total * 100`. Utility/knife fires are excluded by the parser.
 
 ### Pass 6 — Duel engine and the round dimension
 
@@ -618,7 +618,7 @@ Tests use an in-memory SQLite database (`:memory:`). Each test opens a fresh dat
 - ~~**Phase 2 metrics (crosshair placement)**~~: Crosshair placement (median angle, pitch/yaw split, pct under 5°) and pre-shot correction are now implemented.
 - ~~**Round context**~~: Post-plant (`IsPostPlant`) and clutch detection (`IsInClutch`, `ClutchEnemyCount`) are now implemented and shown as `POST_PLT`/`CLUTCH_1vN` flags in the `rounds` command.
 - ~~**Trend view**~~: The `trend` command shows chronological per-match KPR/ADR/KAST% and TTK/TTD/one-tap% tables.
-- ~~**Counter-strafe %**~~: Implemented. Player horizontal speed is captured at each `WeaponFire` event via `e.Shooter.Velocity()`; shots at ≤ 34 u/s (counter-strafed) are counted vs total shots per player to produce `CS%`. Shown in aim timing tables and `AVG_CS%` in the `player` command.
+- ~~**Counter-strafe %**~~: Implemented. Player horizontal speed is measured at each `WeaponFire` event from the position change since the previous frame; shots at ≤ 34 u/s (counter-strafed) are counted vs total shots per player to produce `CS%`. Shown in aim timing tables and `AVG_CS%` in the `player` command.
 - **Schema migrations**: The current schema is applied with `IF NOT EXISTS`, which is safe for initial creation but provides no migration path for adding columns. A versioned migration scheme (e.g. tracking schema version in a `meta` table) would be needed before the schema is considered stable. Currently, a DB rebuild (`rm metrics.db`) is required whenever the schema changes.
 - ~~**No index on FK columns**: `demo_hash` columns in child tables are not indexed. Fine for current query patterns (always full-scan of a single demo's rows) but will degrade as the database grows.~~ Fixed: indexes on `demo_hash` and `steam_id` in all child tables (plus `match_date` on `demos`) are now declared in schema.sql with `CREATE INDEX IF NOT EXISTS`.
 - **Distance bin for "unknown"**: Duels where the attacker had no weapon-fire event in the duel window (e.g., kill grenade, knife) or where the victim had no hit recorded are placed in the `"unknown"` distance bin. These are not surfaced as a quality warning in the current output.

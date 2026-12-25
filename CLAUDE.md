@@ -124,7 +124,7 @@ Core types (all in `internal/model/model.go`):
 8. Flash quality window (effective flashes within 1.5 s)
 9. Role classification (AWPer/Entry/Support/Rifler)
 10. TTK/TTD/one-tap kills (first shot fired → kill, 3 s rolling window)
-11. Counter-strafe % (shots fired at horizontal speed ≤ 34 u/s, via `e.Shooter.Velocity()` captured at WeaponFire time)
+11. Counter-strafe % (shots fired at horizontal speed ≤ 34 u/s, measured at WeaponFire time from the position change since the previous frame over the ticks between them)
 12. Death events (per-kill rows with position, weapon, distance, victim yaw, tactical context, plus duel context — both parties' first-sight ticks and the plant state — in `player_death_events`. Each row is one duel seen from both sides, so unlike `player_duel_segments` this table covers **lost** duels too, which is what makes duel swing possible)
 13. Flash events (per-PlayerFlashed rows with blind angle, duration — `flash_events` table)
 14. Save & Assist annotation (HLTV-compatible 1 s save window + assisted-kill flag; populates `saved_by_teammate`, `saved_teammate`, `assisted_kills` on `player_match_stats`)

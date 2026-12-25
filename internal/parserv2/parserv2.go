@@ -133,20 +133,24 @@ func ParseDemoV2(path, tier, matchType string) (*csraw2.Match, error) {
 	return s.match, nil
 }
 
-// source2FrameRate is the per-second frame cadence used to convert an
-// inter-frame position delta into a velocity. demoinfocs v4 hard-coded 64.0
-// for Source 2 demos; we replicate that exactly.
-const source2FrameRate = 64.0
+// source2TickRate is CS2's fixed simulation rate, used to turn a tick delta
+// into seconds.
+const source2TickRate = 64.0
 
-// playerVelocity returns the player's current velocity vector, derived from
-// the inter-frame position delta: (currentPos - prevFramePos) * 64.
+// prevPosition is where a player was at the end of an earlier frame.
+type prevPosition struct {
+	pos  r3.Vector
+	tick int
+}
+
+// playerVelocity returns the player's current velocity vector in units per
+// second, derived from how far they moved since the previous frame.
 //
 // demoinfocs v5 removed Player.Velocity() and the PreviousFramePosition field
 // v4 used for this on Source 2 demos; the pawn's m_vecVelocity property reads
 // as zero for CS2 players. So we track each player's previous-frame position
-// ourselves (updated in onFrameDone) and reproduce v4's computation. Returns
-// a zero vector the first time a player is seen (no previous position yet).
-func (s *state) playerVelocity(p *common.Player) r3.Vector {
+// ourselves (updated in onFrameDone).
+func (s *state) playerVelocity(p *common.Player, tick int) r3.Vector {
 	if p == nil || p.SteamID64 == 0 {
 		return r3.Vector{}
 	}
@@ -154,23 +158,29 @@ func (s *state) playerVelocity(p *common.Player) r3.Vector {
 	if !ok {
 		return r3.Vector{}
 	}
-	cur := p.Position()
-	return r3.Vector{
-		X: (cur.X - prev.X) * source2FrameRate,
-		Y: (cur.Y - prev.Y) * source2FrameRate,
-		Z: (cur.Z - prev.Z) * source2FrameRate,
+	return velocityBetween(prev, p.Position(), tick)
+}
+
+// velocityBetween divides by the ticks that really passed. Assuming one tick
+// per frame (as demoinfocs v4 did) multiplies the speed on demos recorded with
+// fewer frames: 3x on a demo with one frame every three ticks. Returns a zero
+// vector when no tick has passed.
+func velocityBetween(prev prevPosition, cur r3.Vector, tick int) r3.Vector {
+	if tick <= prev.tick {
+		return r3.Vector{}
 	}
+	return cur.Sub(prev.pos).Mul(source2TickRate / float64(tick-prev.tick))
 }
 
 // updatePrevPositions records every playing player's current position so the
 // next frame's playerVelocity computation has a baseline. Called at the end
 // of onFrameDone, after that frame's samples/events have been emitted.
-func (s *state) updatePrevPositions(players []*common.Player) {
+func (s *state) updatePrevPositions(tick int, players []*common.Player) {
 	for _, pl := range players {
 		if pl == nil || pl.SteamID64 == 0 {
 			continue
 		}
-		s.prevPos[pl.SteamID64] = pl.Position()
+		s.prevPos[pl.SteamID64] = prevPosition{pos: pl.Position(), tick: tick}
 	}
 }
 
@@ -414,7 +424,7 @@ func (s *state) onWeaponFire(p demoinfocs.Parser, e events.WeaponFire) {
 	}
 	tick := p.GameState().IngameTick()
 	pos := e.Shooter.Position()
-	vel := s.playerVelocity(e.Shooter)
+	vel := s.playerVelocity(e.Shooter, tick)
 
 	row := csraw2.WeaponFire{
 		Tick:        int32(tick),
@@ -498,7 +508,7 @@ func (s *state) onProjectileThrow(p demoinfocs.Parser, e events.GrenadeProjectil
 	}
 
 	tp := thrower.Position()
-	tv := s.playerVelocity(thrower)
+	tv := s.playerVelocity(thrower, p.GameState().IngameTick())
 	row := csraw2.GrenadeThrow{
 		Tick:          int32(p.GameState().IngameTick()),
 		Round:         int16(s.roundNumber),
@@ -690,7 +700,7 @@ func (s *state) onFrameDone(p demoinfocs.Parser) {
 
 	// Record positions for next frame's velocity computation. Must run last,
 	// after this frame's samples/events have consumed the previous baseline.
-	s.updatePrevPositions(players)
+	s.updatePrevPositions(tick, players)
 }
 
 func (s *state) emitPlayerSamples(tick int, players []*common.Player) {
@@ -723,7 +733,7 @@ func (s *state) emitPlayerSamples(tick int, players []*common.Player) {
 			}
 		}
 		pos := obs.p.Position()
-		vel := s.playerVelocity(obs.p)
+		vel := s.playerVelocity(obs.p, tick)
 		var clipAmmo uint8
 		var reserveAmmo uint16
 		var activeWeaponID uint8
