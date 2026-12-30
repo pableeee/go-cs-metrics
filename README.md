@@ -1021,7 +1021,7 @@ jq '{latest: .latest_match_date, demos: .demo_count, window: .window_days}' navi
 
 | Metric | Definition |
 |--------|------------|
-| **K / A / D** | Kills, assists, deaths from kill events. Self-damage excluded. |
+| **K / A / D** | Kills, assists and deaths from kill events, counted as the in-game scoreboard does: a kill counts only on an opponent, an assist only when the assister is an opponent of the victim, and a death to a teammate or to yourself still counts as a death. Team kills and suicides give no kill credit in any metric. |
 | **K/D Ratio** | `kills / deaths`. Infinity displayed as kill count if deaths = 0. |
 | **HS%** | `headshot_kills / kills × 100`. Headshots to the body don't count. |
 | **ADR** | `total_damage / rounds_played`. Damage is capped at victim's health (overkill not counted). |
@@ -1031,12 +1031,12 @@ jq '{latest: .latest_match_date, demos: .demo_count, window: .window_days}' navi
 
 ### Entry Frags
 
-The **opening kill** is the first kill of a round that occurs after freeze-time ends.
+The **opening kill** is the first kill on an opponent that occurs after freeze-time ends. Team kills and suicides are skipped.
 
 | Metric | Definition |
 |--------|------------|
 | **Entry Kills** | Rounds where the player got the opening kill. |
-| **Entry Deaths** | Rounds where the player was the first to die. |
+| **Entry Deaths** | Rounds where the player was the victim of the opening kill. |
 
 A player can appear in both columns (e.g., got a kill, then immediately died) only if their kill and death both came before any other kill — in practice this tracks the first kill only, so each round contributes at most one entry kill and one entry death across the whole team.
 
@@ -1052,7 +1052,7 @@ A **trade** is detected within a 5-second window (configurable via `TicksPerSeco
 | **Trade Deaths** | Rounds where the player died and a teammate subsequently killed the player's killer within the trade window. |
 
 **Algorithm:**
-- For each kill K in a round (sorted by tick ascending):
+- For each kill K on an opponent in a round (sorted by tick ascending; J must also be a kill on an opponent):
   - Look backward within the window: if a prior kill J had `J.Killer == K.Victim` and `J.VictimTeam == K.KillerTeam`, then K is a trade kill.
   - Look forward within the window: if a subsequent kill J has `J.Victim == K.Killer` and `J.KillerTeam == K.VictimTeam`, then K is a trade death.
 
@@ -1347,6 +1347,7 @@ make all
 Unit tests live alongside their packages:
 
 - `internal/aggregator/aggregator_test.go` — trade logic, KAST, opening kill detection
+- `internal/aggregator/aggregator_teamkill_test.go` — team kills, suicides and assists on them
 - `internal/storage/storage_test.go` — round-trip insert/query, map name normalization
 
 Run a single test:

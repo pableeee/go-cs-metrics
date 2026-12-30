@@ -234,9 +234,11 @@ First-hit headshot rate per segment is reported with a 95% Wilson score confiden
 
 The aggregator makes nineteen sequential passes over the raw event data. (Passes 12–16 — death events, flash events, save/assist annotation, HLTV flash assists, and liveness — are summarized in CLAUDE.md; Passes 17 and 18 are documented below, and Pass 19 in `aggregator-pipeline.md`.)
 
+**What counts as a kill:** the raw kill list also holds team kills and suicides. Only a kill on an opponent credits the killer, and only an opponent of the victim (other than the killer) gets the assist, as on the in-game scoreboard. The victim's death always counts. The full rule is in `aggregator-pipeline.md`.
+
 ### Pass 1 — Trade annotation
 
-Kills are grouped by round and sorted ascending by tick. For each kill `K` at index `i`:
+Kills are grouped by round and sorted ascending by tick. Both kills of a trade must be on opponents. For each such kill `K` at index `i`:
 
 **TradeKill** (backward scan): scan `j = i-1` downward while `K.Tick - kills[j].Tick ≤ tradeWindowTicks`. A prior kill `P` qualifies if:
 - `P.KillerSteamID == K.VictimSteamID` — the player that K just killed had previously made a kill
@@ -258,7 +260,7 @@ Kills are grouped by round and sorted ascending by tick. For each kill `K` at in
 
 ### Pass 2 — Opening kills
 
-For each round, the first kill whose tick is `≥ round.FreezeEndTick` is the opening kill. The killer gets `IsOpeningKill`, the victim gets `IsOpeningDeath`.
+For each round, the first kill on an opponent whose tick is `≥ round.FreezeEndTick` is the opening kill. The killer gets `IsOpeningKill`, the victim gets `IsOpeningDeath`.
 
 ### Pass 3 — Per-round per-player stats
 
@@ -272,7 +274,7 @@ For every round, participating players are the union of those in `round.PlayerEn
 
 ### Pass 4 — Match-level rollup
 
-Match-level accumulators are incremented round-by-round in pass 3. Deaths and headshot kills are counted in a separate final loop over the raw kills list.
+Match-level accumulators are incremented round-by-round in pass 3. Deaths and headshot kills are counted in a separate final loop over the raw kills list (every death, but headshots only on opponents).
 
 ### Pass 5 — Crosshair placement (pitch/yaw split)
 
@@ -286,7 +288,7 @@ Match-level accumulators are incremented round-by-round in pass 3. Deaths and he
 
 Builds three indexes: `firstSightIdx` (first-sight per observer/enemy/round), `duelDmgIdx` (non-utility damages sorted by tick), `wfIdx` (weapon fires sorted by tick).
 
-For each kill, **win accounting** (killer had sight of victim before kill tick):
+For each kill on an opponent, **win accounting** (killer had sight of victim before kill tick):
 - Exposure time: `(killTick − sightTick) / tps * 1000` ms
 - Hit count and first-hit hitgroup: scan damage list in `[sightTick, killTick]`
 - Pre-shot correction: angle between observer's view at first-sight tick and at first weapon-fire tick (using absolute `ObserverPitchDeg`/`ObserverYawDeg` stored in `RawFirstSight`, not deviation fields)
@@ -302,7 +304,7 @@ After the kill loop, segment accumulators are converted to `[]PlayerDuelSegment`
 
 For each AWP kill, classifies the victim's death as:
 - **DryPeek**: no flash on victim within the prior `3 * tps` ticks
-- **RePeek**: victim had made a kill earlier in the same round
+- **RePeek**: victim had made a kill on an opponent earlier in the same round
 - **Isolated**: `NearbyVictimTeammates == 0` (captured by the parser at kill time)
 
 These are non-exclusive — a death can be all three simultaneously.
@@ -321,7 +323,7 @@ Assigns a heuristic role label to each player based on their match statistics:
 
 ### Pass 10 — TTK, TTD, and one-tap kills
 
-For each kill, uses the weapon-fire index (`wfIdx`) to find the **first shot fired** by the killer within a 3-second rolling window before the kill tick (not the first damage tick — missed shots are included, matching external tools like Refrag).
+For each kill on an opponent, uses the weapon-fire index (`wfIdx`) to find the **first shot fired** by the killer within a 3-second rolling window before the kill tick (not the first damage tick — missed shots are included, matching external tools like Refrag).
 
 - If `firstFiredTick == killTick`: one-tap. Counted in `OneTapKills`, excluded from TTK/TTD samples.
 - Otherwise: `ms = (killTick − firstFiredTick) / tps * 1000`
@@ -593,7 +595,7 @@ Per-round table: round number, side, buy type, K/A/damage, KAST ✓/blank, tacti
 
 ## Testing Strategy
 
-### Aggregator tests (`internal/aggregator/aggregator_test.go`)
+### Aggregator tests (`internal/aggregator/aggregator_test.go`, `aggregator_teamkill_test.go`)
 
 Tests operate on hand-crafted `RawMatch` values — no demo file is needed.
 
@@ -612,6 +614,12 @@ Tests operate on hand-crafted `RawMatch` values — no demo file is needed.
 | `TestDistanceBin` | Distance values map to correct bins; edge cases at boundaries |
 | `TestFHHSSegment` | Duel with weapon fire (position) + head-hit damage → correct segment bucket and counts |
 | `TestADR_Basic` | Damage accumulated correctly; ADR formula correct |
+| `TestTeamKill` | A team kill gives no credit; the victim's death, clutch state and death event stay |
+| `TestTeamKill_RevengeIsNotATrade` | Killing a team killer on one's own side is not a trade |
+| `TestSuicide` | killer == victim gives a death and no kill, also with an unknown team |
+| `TestAssist_OnlyOnOpponents` | Assist credit depends on assister vs victim, whoever made the kill |
+| `TestOpeningKill_SkipsTeamKill` | A team kill as first event leaves the opening to the next kill on an opponent |
+| `TestUnknownTeam_KeepsCredit` | Unknown teams keep kill and assist credit |
 
 ### Storage tests (`internal/storage/storage_test.go`)
 

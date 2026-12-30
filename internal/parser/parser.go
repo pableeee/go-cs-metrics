@@ -327,8 +327,10 @@ func ParseDemo(path, matchType string) (*model.RawMatch, error) {
 			return
 		}
 		var assisterID uint64
+		assisterTeam := model.TeamUnknown
 		if e.Assister != nil {
 			assisterID = e.Assister.SteamID64
+			assisterTeam = teamFromCommon(e.Assister.Team)
 		}
 		var weapName string
 		if e.Weapon != nil {
@@ -346,6 +348,7 @@ func ParseDemo(path, matchType string) (*model.RawMatch, error) {
 			AssisterSteamID: assisterID,
 			KillerTeam:      teamFromCommon(e.Killer.Team),
 			VictimTeam:      teamFromCommon(e.Victim.Team),
+			AssisterTeam:    assisterTeam,
 			Weapon:          weapName,
 			IsHeadshot:      e.IsHeadshot,
 			AssistedFlash:   e.AssistedFlash,

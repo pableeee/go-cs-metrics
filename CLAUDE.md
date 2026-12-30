@@ -114,8 +114,10 @@ Core types (all in `internal/model/model.go`):
 
 ## Aggregator: 19 Passes
 
+Only kills on opponents credit a killer, and only opponents of the victim get an assist (`isEnemyKill` / `isEnemyAssist`), as on the in-game scoreboard. Team kills and suicides still count as deaths. Any new pass that credits a killer must use these helpers.
+
 1. Trade annotation (backward + forward scan within 5 s window); captures trade kill/death delay in ticks for timing metrics
-2. Opening kills (first kill after `FreezeEndTick`)
+2. Opening kills (first kill on an opponent after `FreezeEndTick`)
 3. Per-round per-player stats (buy type, post-plant flag, clutch detection, `won_round` flag; **team is resolved per round** — end state → that round's kills → its damages → match-level fallback, because sides swap at halftime)
 4. Match-level rollup (includes `rounds_won`, `median_trade_kill_delay_ms`, `median_trade_death_delay_ms`)
 5. Crosshair placement (from `RawFirstSight` / `m_bSpottedByMask`)
