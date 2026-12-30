@@ -35,6 +35,7 @@ type RawKill struct {
 	KillerSteamID, VictimSteamID uint64
 	AssisterSteamID              uint64 // 0 if none
 	KillerTeam, VictimTeam       Team
+	AssisterTeam                 Team // TeamUnknown if there is no assister
 	Weapon                       string
 	IsHeadshot, AssistedFlash    bool
 	NearbyVictimTeammates        int     // alive teammates of victim within 512 units at kill tick (0 = isolated)

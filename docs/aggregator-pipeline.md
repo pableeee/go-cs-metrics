@@ -13,12 +13,26 @@ This file documents passes 1–12, 18 and 19 in detail. Passes 13–17 (flash ev
 
 ---
 
+## What counts as a kill
+
+`raw.Kills` also holds team kills and suicides (`killerID == victimID`). The rule is the one the in-game scoreboard uses:
+
+- A **kill** counts only on an opponent (`isEnemyKill`). A team kill or a suicide gives nobody a kill, headshot kill, opening kill, trade, weapon kill, TTK/TTD sample or KAST credit. Nothing is subtracted for it either.
+- An **assist** (flash assists included) counts only when the assister is an opponent of the victim and is not the killer (`isEnemyAssist`). Who made the kill does not matter: hurting an enemy who then dies to his own teammate is still an assist.
+- The **death** always counts: `Deaths`, per-weapon deaths, `Survived`, clutch detection, liveness and the `player_death_events` row.
+- When a team is unknown the credit is kept, except for suicides.
+- Kills after the round's end tick count.
+
+Deaths with no killer entity at all are dropped earlier, in `internal/csraw2bridge`, and never reach the aggregator.
+
+---
+
 ## Pass 1 — Trade annotation
 
 **Input:** `raw.Kills`
 **Output:** `killsByRound` — kills grouped by round, each annotated with `isTradeKill` and `isTradeDeath`
 
-Kills are grouped by round and sorted ascending by tick. Then for each kill K:
+Kills are grouped by round and sorted ascending by tick. Then for each kill K on an opponent (the other kill of the pair must be on an opponent too, so avenging a team kill with another team kill is not a trade):
 
 - **TradeKill** — scan backward within a 5-second window. If a previous kill had its killer equal to K's victim (i.e. K's victim previously killed someone), and that someone was a teammate of K's killer, then K is a trade kill. K avenged a prior loss.
 - **TradeDeath** — scan forward within a 5-second window. If a subsequent kill targets K's killer, and is made by the opposing team, then K's death was itself traded. K killed someone but was then traded back.
@@ -30,9 +44,9 @@ The 5-second window is calculated in ticks using the demo's actual tickrate (`ra
 ## Pass 2 — Opening kill / death
 
 **Input:** `raw.Rounds`, `killsByRound` from Pass 1
-**Output:** `openingByRound` — the killer and victim of the first post-freeze kill per round
+**Output:** `openingByRound` — the killer and victim of the first post-freeze kill on an opponent per round
 
-For each round, the kills list (already sorted by tick) is scanned forward. The first kill whose tick is at or after the round's `FreezeEndTick` is the opening kill. The killer gets an opening kill credit; the victim gets an opening death credit.
+For each round, the kills list (already sorted by tick) is scanned forward. The first kill on an opponent whose tick is at or after the round's `FreezeEndTick` is the opening kill; earlier team kills and suicides are skipped. The killer gets an opening kill credit; the victim gets an opening death credit.
 
 ---
 
@@ -49,8 +63,8 @@ This is the heaviest pass. For every round, every player who appeared in that ro
 
 | Field | Source |
 |---|---|
-| `Kills`, `GotKill` | Count of kills where `killerID == playerID` |
-| `Assists`, `GotAssist` | Count of kills where `assisterID == playerID` |
+| `Kills`, `GotKill` | Count of kills on opponents where `killerID == playerID` |
+| `Assists`, `GotAssist` | Count of kills where `assisterID == playerID` and the victim is an opponent of the player |
 | `IsTradeKill`, `IsTradeDeath` | From Pass 1 annotations on that player's kills |
 | `WasTraded` | Player was a victim whose kill was later traded (from `isTradeDeath` on the kill event targeting this player) |
 | `Survived` | From `round.PlayerEndState[playerID].IsAlive` |
@@ -114,7 +128,7 @@ This is the most complex pass. Three indexes are built upfront:
 - **`duelDmgIdx`** — `(roundN, attackerID, victimID)` → sorted slice of non-utility `RawDamage`
 - **`wfIdx`** — `(shooterID, roundN)` → sorted slice of `RawWeaponFire`
 
-For each kill, two sides are processed:
+For each kill, two sides are processed (the win side only for kills on opponents; every death is a loss):
 
 ### Win side (killer)
 If a first-sight record exists for `(killerID → victimID)` at or before the kill tick:
@@ -145,7 +159,7 @@ For every kill made with an AWP, the victim receives one of more of these flags:
 |---|---|
 | `AWPDeaths` | Always — counts total AWP deaths |
 | `AWPDeathsDry` | No flash hit the victim in the 3 seconds before the kill |
-| `AWPDeathsRePeek` | The victim had a kill earlier in the same round (they peeked again after already winning a fight) |
+| `AWPDeathsRePeek` | The victim had a kill on an opponent earlier in the same round (they peeked again after already winning a fight) |
 | `AWPDeathsIsolated` | Zero teammates within 512 Hammer units (~10m) of the victim at kill time |
 
 These flags are not mutually exclusive — a death can be dry AND isolated AND a re-peek.
@@ -188,7 +202,7 @@ The order matters: AWPer is checked first. A player who both AWPs and entries fr
 **Input:** `raw.Kills`, `wfIdx` from Pass 6
 **Output:** Updates `matchStats[i].MedianTTKMs`, `MedianTTDMs`, `OneTapKills`
 
-For each kill, the weapon-fire index (`wfIdx`) is used to find the first shot the killer fired within a **3-second rolling window** before the kill tick. This approach includes missed shots (unlike a damage-based start), making TTK comparable to external tools like Refrag.
+For each kill on an opponent, the weapon-fire index (`wfIdx`) is used to find the first shot the killer fired within a **3-second rolling window** before the kill tick. This approach includes missed shots (unlike a damage-based start), making TTK comparable to external tools like Refrag.
 
 ```
 windowStart = killTick - (3.0 * tps)
@@ -241,7 +255,7 @@ For each annotated kill, emit a row combining the kill's raw data (positions, ya
   - `post_plant` if `BombPlantTick > 0 && killTick ≥ BombPlantTick`.
   - Otherwise thirds of freeze-end → round-end: `early` / `mid` / `late`.
 
-World/fall deaths (`killer_id == victim_id`) appear with distance 0 and weapon `World`. The pass does not currently filter those out — downstream queries should exclude them with `WHERE killer_id != victim_id` when analysing player-vs-player kills.
+World/fall deaths (`killer_id == victim_id`) appear with distance 0 and weapon `World`, and team kills appear with `killer_team = victim_team`. The pass keeps both because they are real deaths, so counting rows by `killer_id` does not give the scoreboard kills — downstream queries should add `WHERE killer_id != victim_id AND killer_team != victim_team` when analysing kills between opponents. `is_opening_death` and `was_traded` are never set on these rows.
 
 
 ---

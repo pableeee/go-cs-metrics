@@ -294,3 +294,30 @@ func TestToRawMatch_Incomplete(t *testing.T) {
 		}
 	}
 }
+
+// The aggregator compares the assister's side with the victim's, so the bridge
+// must resolve it for the round, and leave it unknown without an assister.
+func TestToRawMatch_AssisterTeam(t *testing.T) {
+	m := newSyntheticMatch()
+	m.Header.Players = append(m.Header.Players, csraw2.Player{
+		Slot: 2, SteamID: "1003", Name: "carol", StartingTeam: "CT",
+	})
+	// Carol started CT but plays this round as T.
+	m.PlayerSamples = append(m.PlayerSamples, csraw2.PlayerSample{
+		Tick: 200, Round: 1, PlayerSlot: 2, Team: csraw2.TeamT, HP: 100,
+	})
+	assisted := m.Kills[0]
+	assisted.AssisterSlot = 2
+	m.Kills = append(m.Kills, assisted)
+
+	raw, err := ToRawMatch(m)
+	if err != nil {
+		t.Fatalf("ToRawMatch: %v", err)
+	}
+	if k := raw.Kills[0]; k.AssisterSteamID != 0 || k.AssisterTeam != model.TeamUnknown {
+		t.Errorf("no assister: got id=%d team=%v", k.AssisterSteamID, k.AssisterTeam)
+	}
+	if k := raw.Kills[1]; k.AssisterSteamID != 1003 || k.AssisterTeam != model.TeamT {
+		t.Errorf("assister: got id=%d team=%v, want 1003 on T", k.AssisterSteamID, k.AssisterTeam)
+	}
+}

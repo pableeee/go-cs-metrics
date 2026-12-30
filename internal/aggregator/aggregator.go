@@ -30,6 +30,30 @@ func enemyDamageTaken(d model.RawDamage) int {
 	return d.HealthDamageTaken
 }
 
+// sameKnownTeam reports whether both teams are known and equal. An unknown team
+// never counts as a match, so a player whose side could not be resolved keeps
+// the credit for their kills and assists.
+func sameKnownTeam(a, b model.Team) bool {
+	return a != model.TeamUnknown && a == b
+}
+
+// isEnemyKill reports whether a kill was made on an opponent. The scoreboard
+// credits a kill only then: a team kill or a suicide is still a death for the
+// victim, but nobody gets a kill, a headshot, an opening or a trade for it.
+func isEnemyKill(k model.RawKill) bool {
+	return k.KillerSteamID != k.VictimSteamID && !sameKnownTeam(k.KillerTeam, k.VictimTeam)
+}
+
+// isEnemyAssist reports whether the assister of a kill gets credit for it: they
+// must be an opponent of the victim and not the killer. Who made the kill does
+// not matter, so hurting an enemy who then dies to his own teammate still counts.
+func isEnemyAssist(k model.RawKill) bool {
+	return k.AssisterSteamID != 0 &&
+		k.AssisterSteamID != k.KillerSteamID &&
+		k.AssisterSteamID != k.VictimSteamID &&
+		!sameKnownTeam(k.AssisterTeam, k.VictimTeam)
+}
+
 // weaponBucket maps a weapon name (as returned by demoinfocs .String()) to a
 // broad category bucket used for FHHS segment grouping. For example, "M4A1-S"
 // and "M4A4" both map to "M4". Weapons that do not match any known category
@@ -136,7 +160,7 @@ func wilsonCI(hits, n int) (lo, hi float64) {
 // stats, per-duel-segment (FHHS) stats, per-death events, and per-flash
 // events. The passes are:
 //  1. Trade annotation (backward + forward scan within 5 s window)
-//  2. Opening kills (first kill after FreezeEndTick)
+//  2. Opening kills (first kill on an opponent after FreezeEndTick)
 //  3. Per-round per-player stats (with buy-type classification)
 //  4. Match-level rollup into PlayerMatchStats
 //  5. Crosshair placement aggregation (median angle, pitch/yaw split)
@@ -152,6 +176,10 @@ func wilsonCI(hits, n int) (lo, hi float64) {
 // 14. Save & Assist annotation (HLTV-style 1 s save window + assisted-kill flag)
 // 15. HLTV-style flash assists (25 dmg threshold during blind window)
 // 16. Liveness (per-player time alive + sole-survivor moments)
+//
+// raw.Kills also holds team kills and suicides. They count as deaths, remove the
+// victim from the alive sets and get a death event, but every pass that credits
+// a killer or an assister goes through isEnemyKill / isEnemyAssist.
 func Aggregate(raw *model.RawMatch) ([]model.PlayerMatchStats, []model.PlayerRoundStats, []model.PlayerWeaponStats, []model.PlayerDuelSegment, []model.PlayerDeathEvent, []model.FlashEvent, error) {
 	if raw == nil {
 		return nil, nil, nil, nil, nil, nil, fmt.Errorf("nil RawMatch")
@@ -184,9 +212,14 @@ func Aggregate(raw *model.RawMatch) ([]model.PlayerMatchStats, []model.PlayerRou
 	//   kills[j].KillerSteamID == K.VictimSteamID   → the enemy who killed someone was killed by K.Victim
 	//   kills[j].VictimTeam == K.KillerTeam          → the killed-one was a teammate of K.Killer
 	//   → K is avenging / trading that prior kill
+	// Only kills on opponents take part, on both ends: killing a teammate who had
+	// just killed another teammate matches the ID and team checks but is no trade.
 	for rn, kills := range killsByRound {
 		for i := range kills {
 			k := &killsByRound[rn][i]
+			if !isEnemyKill(k.RawKill) {
+				continue
+			}
 
 			// TradeKill: look backward within window.
 			for j := i - 1; j >= 0; j-- {
@@ -195,7 +228,7 @@ func Aggregate(raw *model.RawMatch) ([]model.PlayerMatchStats, []model.PlayerRou
 					break
 				}
 				// prev killed k.Victim's side; k.Killer now kills prev.Killer
-				if prev.KillerSteamID == k.VictimSteamID && prev.VictimTeam == k.KillerTeam {
+				if isEnemyKill(prev.RawKill) && prev.KillerSteamID == k.VictimSteamID && prev.VictimTeam == k.KillerTeam {
 					k.isTradeKill = true
 					k.tradeKillDelayTicks = k.Tick - prev.Tick
 					break
@@ -209,7 +242,7 @@ func Aggregate(raw *model.RawMatch) ([]model.PlayerMatchStats, []model.PlayerRou
 					break
 				}
 				// k killed someone; next kills k.Killer (teammate of k.Victim trades)
-				if next.VictimSteamID == k.KillerSteamID && next.KillerTeam == k.VictimTeam {
+				if isEnemyKill(next.RawKill) && next.VictimSteamID == k.KillerSteamID && next.KillerTeam == k.VictimTeam {
 					k.isTradeDeath = true
 					k.tradeDeathDelayTicks = next.Tick - k.Tick
 					break
@@ -262,8 +295,8 @@ func Aggregate(raw *model.RawMatch) ([]model.PlayerMatchStats, []model.PlayerRou
 		for _, k := range kills {
 			A := k.KillerSteamID
 			V := k.VictimSteamID
-			if A == 0 || V == 0 || A == V {
-				continue // world damage, suicide, self-kill — no credit.
+			if A == 0 || V == 0 || !isEnemyKill(k.RawKill) {
+				continue // world damage, suicide, team kill — no credit.
 			}
 			// Save: find latest damage from V to a teammate of A within 1s.
 			var bestSavedID uint64
@@ -346,7 +379,7 @@ func Aggregate(raw *model.RawMatch) ([]model.PlayerMatchStats, []model.PlayerRou
 		for _, k := range kills {
 			A := k.KillerSteamID
 			V := k.VictimSteamID
-			if A == 0 || V == 0 || A == V {
+			if A == 0 || V == 0 || !isEnemyKill(k.RawKill) {
 				continue
 			}
 			// Find the flash on V with the latest start tick that's still
@@ -449,7 +482,7 @@ func Aggregate(raw *model.RawMatch) ([]model.PlayerMatchStats, []model.PlayerRou
 		}
 	}
 
-	// ---- Pass 2: first kill per round after FreezeEndTick = opening kill/death. ----
+	// ---- Pass 2: first kill on an opponent per round after FreezeEndTick = opening kill/death. ----
 
 	type openingResult struct {
 		killerID uint64
@@ -461,6 +494,9 @@ func Aggregate(raw *model.RawMatch) ([]model.PlayerMatchStats, []model.PlayerRou
 		for _, k := range kills {
 			if k.Tick < round.FreezeEndTick {
 				continue // pre-round kill (shouldn't happen but guard anyway)
+			}
+			if !isEnemyKill(k.RawKill) {
+				continue // team kill or suicide: not a duel, so it opens nothing
 			}
 			// First valid kill is the opening kill/death.
 			openingByRound[round.Number] = openingResult{
@@ -546,7 +582,7 @@ func Aggregate(raw *model.RawMatch) ([]model.PlayerMatchStats, []model.PlayerRou
 	// Flash assists per (attacker, round).
 	flashAssistsByPlayerRound := make(map[playerRoundKey]int)
 	for _, k := range raw.Kills {
-		if k.AssistedFlash && k.AssisterSteamID != 0 {
+		if k.AssistedFlash && isEnemyAssist(k) {
 			pk := playerRoundKey{k.AssisterSteamID, k.RoundNumber}
 			flashAssistsByPlayerRound[pk]++
 		}
@@ -602,6 +638,8 @@ func Aggregate(raw *model.RawMatch) ([]model.PlayerMatchStats, []model.PlayerRou
 		killerID     uint64
 		victimID     uint64
 		assisterID   uint64
+		enemyKill    bool // credits the killer
+		enemyAssist  bool // credits the assister
 		isTradeKill  bool
 		isTradeDeath bool
 		isHeadshot   bool
@@ -615,6 +653,8 @@ func Aggregate(raw *model.RawMatch) ([]model.PlayerMatchStats, []model.PlayerRou
 				killerID:     k.KillerSteamID,
 				victimID:     k.VictimSteamID,
 				assisterID:   k.AssisterSteamID,
+				enemyKill:    isEnemyKill(k.RawKill),
+				enemyAssist:  isEnemyAssist(k.RawKill),
 				isTradeKill:  k.isTradeKill,
 				isTradeDeath: k.isTradeDeath,
 				isHeadshot:   k.IsHeadshot,
@@ -733,7 +773,7 @@ func Aggregate(raw *model.RawMatch) ([]model.PlayerMatchStats, []model.PlayerRou
 			// Per-kill accounting.
 			wasKilled := false
 			for _, k := range kills {
-				if k.killerID == playerID {
+				if k.enemyKill && k.killerID == playerID {
 					rs.Kills++
 					rs.GotKill = true
 					if k.isTradeKill {
@@ -751,7 +791,7 @@ func Aggregate(raw *model.RawMatch) ([]model.PlayerMatchStats, []model.PlayerRou
 						rs.WasTraded = true
 					}
 				}
-				if k.assisterID == playerID {
+				if k.enemyAssist && k.assisterID == playerID {
 					rs.Assists++
 					rs.GotAssist = true
 				}
@@ -839,23 +879,25 @@ func Aggregate(raw *model.RawMatch) ([]model.PlayerMatchStats, []model.PlayerRou
 		}
 	}
 
-	// Count deaths (from kills list) and populate weapon kill maps.
+	// Count deaths (from kills list) and populate weapon kill maps. Every death
+	// counts; kills and assists only when they were on an opponent.
 	for _, k := range raw.Kills {
+		enemyKill, enemyAssist := isEnemyKill(k), isEnemyAssist(k)
 		if acc, ok := matchAccums[k.VictimSteamID]; ok {
 			acc.deaths++
 		}
-		if k.IsHeadshot {
+		if k.IsHeadshot && enemyKill {
 			if acc, ok := matchAccums[k.KillerSteamID]; ok {
 				acc.headshotKills++
 			}
 		}
-		if k.AssistedFlash && k.AssisterSteamID != 0 {
+		if k.AssistedFlash && enemyAssist {
 			if acc, ok := matchAccums[k.AssisterSteamID]; ok {
 				acc.flashAssists++
 			}
 		}
 		// Weapon kills/HS/deaths/assists.
-		if k.KillerSteamID != 0 && k.Weapon != "" {
+		if enemyKill && k.KillerSteamID != 0 && k.Weapon != "" {
 			wk := weaponKey{k.KillerSteamID, k.Weapon}
 			weaponKills[wk]++
 			if k.IsHeadshot {
@@ -865,7 +907,7 @@ func Aggregate(raw *model.RawMatch) ([]model.PlayerMatchStats, []model.PlayerRou
 		if k.VictimSteamID != 0 && k.Weapon != "" {
 			weaponDeaths[weaponKey{k.VictimSteamID, k.Weapon}]++
 		}
-		if k.AssisterSteamID != 0 && k.Weapon != "" {
+		if enemyAssist && k.Weapon != "" {
 			weaponAssist[weaponKey{k.AssisterSteamID, k.Weapon}]++
 		}
 	}
@@ -1166,9 +1208,9 @@ func Aggregate(raw *model.RawMatch) ([]model.PlayerMatchStats, []model.PlayerRou
 		victimID := kill.VictimSteamID
 		killTick := kill.Tick
 
-		// Win accounting for killer.
+		// Win accounting for killer (only kills on opponents are duel wins).
 		sk := sightKey{killerID, victimID, rn}
-		if fs, ok := firstSightIdx[sk]; ok && fs.Tick <= killTick {
+		if fs, ok := firstSightIdx[sk]; ok && fs.Tick <= killTick && isEnemyKill(kill) {
 			sightTick := fs.Tick
 			winMs := float64(killTick-sightTick) / tps * 1000
 
@@ -1391,7 +1433,7 @@ func Aggregate(raw *model.RawMatch) ([]model.PlayerMatchStats, []model.PlayerRou
 		// RePeek: victim had a kill earlier this round.
 		isRePeek := false
 		for _, k := range killsByRound[rn] {
-			if k.KillerSteamID == victimID && k.Tick < killTick {
+			if k.KillerSteamID == victimID && k.Tick < killTick && isEnemyKill(k.RawKill) {
 				isRePeek = true
 				break
 			}
@@ -1474,7 +1516,7 @@ func Aggregate(raw *model.RawMatch) ([]model.PlayerMatchStats, []model.PlayerRou
 	ttdSamples := make(map[uint64][]float64)
 	oneTapKills := make(map[uint64]int)
 	for _, kill := range raw.Kills {
-		if kill.KillerSteamID == 0 {
+		if kill.KillerSteamID == 0 || !isEnemyKill(kill) {
 			continue
 		}
 		fires := wfIdx[wfKey{kill.KillerSteamID, kill.RoundNumber}]

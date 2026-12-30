@@ -195,8 +195,10 @@ func ToRawMatch(m *csraw2.Match) (*model.RawMatch, error) {
 			continue
 		}
 		var assistID uint64
+		assistTeam := model.TeamUnknown
 		if k.AssisterSlot >= 0 {
 			assistID = idOf(uint8(k.AssisterSlot))
+			assistTeam = teamAt(k.Round, uint8(k.AssisterSlot))
 		}
 		raw.Kills = append(raw.Kills, model.RawKill{
 			Tick:                  int(k.Tick),
@@ -206,6 +208,7 @@ func ToRawMatch(m *csraw2.Match) (*model.RawMatch, error) {
 			AssisterSteamID:       assistID,
 			KillerTeam:            teamAt(k.Round, uint8(k.KillerSlot)),
 			VictimTeam:            teamAt(k.Round, k.VictimSlot),
+			AssisterTeam:          assistTeam,
 			Weapon:                weaponName(k.WeaponID),
 			IsHeadshot:            k.IsHeadshot,
 			AssistedFlash:         k.FlashAssist,

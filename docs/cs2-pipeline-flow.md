@@ -253,12 +253,12 @@ Written to `~/.csmetrics/metrics.db`:
 | Table | Description |
 |-------|-------------|
 | `demos` | One row per demo: hash, map_name, match_date, event_id, tier |
-| `player_match_stats` | Per-player per-demo aggregated stats (35+ columns) |
+| `player_match_stats` | Per-player per-demo aggregated stats (35+ columns). Kills count only on opponents, as on the in-game scoreboard; team kills and suicides count only as deaths |
 | `player_round_stats` | Per-round breakdown for each player |
 | `player_weapon_stats` | Per-weapon kill/damage/shot breakdown (incl. accuracy and the aimed/blind split) |
 | `player_duel_segments` | FHHS duel segments (weapon+distance bins) |
 | `grenade_events` | One row per grenade throw-to-land (smoke/flash/he/molotov/decoy) with throw + land positions; `match_date` and `map_name` denormalized for fast meta queries |
-| `player_death_events` | One row per kill with victim/killer positions, victim yaw, distance, `was_flashed`, `was_traded`, `is_opening_death`, `round_phase`; `match_date` and `map_name` denormalized for heatmaps and meta tracking |
+| `player_death_events` | One row per kill, team kills and suicides included, with victim/killer positions, victim yaw, distance, `was_flashed`, `was_traded`, `is_opening_death`, `round_phase`; `match_date` and `map_name` denormalized for heatmaps and meta tracking |
 
 ### Key flags
 

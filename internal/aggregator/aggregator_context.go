@@ -136,9 +136,6 @@ func computeRoundContext(raw *model.RawMatch) map[uint64]map[int]*roundContextRe
 			res.firstContactSec = sec
 		}
 	}
-	sameTeam := func(a, b model.Team) bool {
-		return a != model.TeamUnknown && a == b
-	}
 	for _, k := range raw.Kills {
 		if k.VictimSteamID != 0 {
 			if fe, ok := freezeEnd[k.RoundNumber]; ok {
@@ -153,7 +150,7 @@ func computeRoundContext(raw *model.RawMatch) map[uint64]map[int]*roundContextRe
 			}
 		}
 		// Suicides and teamkills are not enemy contact.
-		if k.KillerSteamID == k.VictimSteamID || sameTeam(k.KillerTeam, k.VictimTeam) {
+		if !isEnemyKill(k) {
 			continue
 		}
 		contact(k.KillerSteamID, k.RoundNumber, k.Tick)
@@ -161,7 +158,7 @@ func computeRoundContext(raw *model.RawMatch) map[uint64]map[int]*roundContextRe
 	}
 	for _, d := range raw.Damages {
 		if d.AttackerSteamID == 0 || d.AttackerSteamID == d.VictimSteamID ||
-			sameTeam(d.AttackerTeam, d.VictimTeam) {
+			sameKnownTeam(d.AttackerTeam, d.VictimTeam) {
 			continue
 		}
 		contact(d.AttackerSteamID, d.RoundNumber, d.Tick)
