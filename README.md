@@ -60,7 +60,7 @@ A command-line tool for parsing Counter-Strike 2 match demos (`.dem`) and comput
 - **Cross-match player analysis** — `player` command aggregates stats across all stored demos for one or more SteamID64s, producing a full overview + duel + AWP + FHHS + aim timing report per player.
 - **Per-round drill-down** — `rounds` command shows per-round side, buy type, K/A/damage, KAST, and tactical flags for one player in one match, with a buy profile summary.
 - **Per-weapon breakdown** — kills, HS%, assists, deaths, damage, hits, damage-per-hit per weapon per player.
-- **`.csraw2.tar` intermediate format** — `convert` runs a single demoinfocs pass via `parserv2` and writes a tar of `header.json` + per-stream zstd-parquet files. The `replay` command re-ingests from `.csraw2.tar` without the original demo at parquet-decode speed (no demoinfocs, no GOMEMLIMIT, many workers). Schema details: `docs/csraw-v2-spec.md`.
+- **`.csraw2.tar` intermediate format** — `convert` runs a single demoinfocs pass via `parserv2` and writes a tar of `header.json` + per-stream zstd-parquet files. The `replay` command re-ingests from `.csraw2.tar` without the original demo at parquet-decode speed (no demoinfocs, no GOMEMLIMIT, many workers). Schema details: `docs/csraw-v2-spec.md` in the `csraw` repository.
 - **Idempotent ingestion** — demos are SHA-256 hashed; re-parsing the same file is a no-op.
 - **SQLite storage** — portable single-file database at `~/.csmetrics/metrics.db`; no server required.
 - **Focus mode** — any output command accepts `--player <SteamID64>` to highlight your row and filter weapon tables to your stats only.
@@ -80,6 +80,10 @@ A command-line tool for parsing Counter-Strike 2 match demos (`.dem`) and comput
 # Clone the repo
 git clone https://github.com/pable/go-cs-metrics
 cd go-cs-metrics
+
+# The CSRaw format module (types, reader and writer of .csraw2.tar) is a
+# separate repository, `csraw`. go.mod points at a checkout next to this one
+# (replace github.com/pable/csraw => ../csraw), so it must be at ../csraw.
 
 # Build binary into repo root
 make build
@@ -235,7 +239,7 @@ Convert `.dem` files to the `.csraw2.tar` intermediate format. This runs one dem
 ./go-cs-metrics convert --dir <event_dir> --tier <tier> [flags]
 ```
 
-`.csraw2.tar` is the v2 intermediate format — see `docs/csraw-v2-spec.md` for the schema. It captures every gameplay-relevant field the parser sees, so re-aggregation never needs to revisit the `.dem`. Once converted, the original `.dem` files can be deleted to reclaim disk space.
+`.csraw2.tar` is the v2 intermediate format — see `docs/csraw-v2-spec.md` in the `csraw` repository for the schema. It captures every gameplay-relevant field the parser sees, so re-aggregation never needs to revisit the `.dem`. Once converted, the original `.dem` files can be deleted to reclaim disk space.
 
 > **Memory:** Each `.dem` parse still allocates 4–29 GB peak. Always set `GOMEMLIMIT` and keep `--workers 1` during conversion.
 
@@ -1219,16 +1223,16 @@ Two ingestion paths feed the same pipeline:
     │                                          │
     ▼                                          ▼
 ┌──────────────────────────────┐   ┌─────────────────────────────┐
-│  parserv2 (internal/         │   │  csraw2 (internal/csraw2)   │
-│  parserv2)                   │   │  Read → *csraw2.Match       │
+│  parserv2 (internal/         │   │  csraw (the csraw module)   │
+│  parserv2)                   │   │  Read → *csraw.Match        │
 │  demoinfocs-golang v5        │   │                             │
-│  → *csraw2.Match             │   │  RAM: a few MB              │
+│  → *csraw.Match              │   │  RAM: a few MB              │
 │  RAM: 4–29 GB peak/demo      │   │  workers: many              │
 │  workers: 1 (forced)         │   │                             │
 └──────────────┬───────────────┘   └────────────┬────────────────┘
                │                                │
                └──────────────┬─────────────────┘
-                              │  *csraw2.Match
+                              │  *csraw.Match
                               ▼
                ┌──────────────────────────────┐
                │  csraw2bridge                │  Match → *model.RawMatch
@@ -1299,13 +1303,12 @@ Two ingestion paths feed the same pipeline:
 │   └── csraw2-probe/   # standalone size/timing probe for one .dem → .csraw2.tar
 ├── internal/
 │   ├── model/         # RawMatch, PlayerMatchStats, etc.
-│   ├── csraw2/        # v2 intermediate format (types + tar/parquet reader/writer)
-│   ├── parserv2/      # .dem → csraw2.Match (Source 2 demoinfocs walker)
-│   ├── csraw2bridge/  # csraw2.Match → model.RawMatch adapter for the aggregator
+│   ├── parserv2/      # .dem → csraw.Match (Source 2 demoinfocs walker)
+│   ├── csraw2bridge/  # csraw.Match → model.RawMatch adapter for the aggregator
 │   ├── parser/        # legacy .dem → RawMatch (used by csraw2-compare only)
 │   ├── aggregator/    # multi-pass metric aggregation
 │   ├── storage/       # SQLite schema + queries
-│   ├── roundquery/    # CEL-based round filter + viewer record builder over csraw2.Match
+│   ├── roundquery/    # CEL-based round filter + viewer record builder over csraw.Match
 │   └── report/        # terminal table rendering
 └── Makefile
 ```

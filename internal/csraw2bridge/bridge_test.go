@@ -4,7 +4,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/pable/go-cs-metrics/internal/csraw2"
+	"github.com/pable/csraw"
 	"github.com/pable/go-cs-metrics/internal/model"
 )
 
@@ -114,9 +114,9 @@ func TestToRawMatch_HappyPath(t *testing.T) {
 func TestToRawMatch_FilterSelfDamage(t *testing.T) {
 	m := newSyntheticMatch()
 	// Add a self-damage row (attacker == victim).
-	m.Damages = append(m.Damages, csraw2.Damage{
+	m.Damages = append(m.Damages, csraw.Damage{
 		Tick: 400, Round: 1, AttackerSlot: 0, VictimSlot: 0, WeaponID: 1,
-		HealthDamage: 25, HitGroup: csraw2.HitGroupChest,
+		HealthDamage: 25, HitGroup: csraw.HitGroupChest,
 	})
 	raw, err := ToRawMatch(m)
 	if err != nil {
@@ -137,11 +137,11 @@ func TestToRawMatch_DisconnectedSlotExcludedFromEndState(t *testing.T) {
 	m := newSyntheticMatch()
 	// Add a third player ("ghost") with an alive sample mid-round but
 	// omitted from PlayersAtEnd — emulating a mid-round disconnect.
-	m.Header.Players = append(m.Header.Players, csraw2.Player{
+	m.Header.Players = append(m.Header.Players, csraw.Player{
 		Slot: 2, SteamID: "1003", Name: "ghost", StartingTeam: "CT",
 	})
-	m.PlayerSamples = append(m.PlayerSamples, csraw2.PlayerSample{
-		Tick: 500, Round: 1, PlayerSlot: 2, Team: csraw2.TeamCT,
+	m.PlayerSamples = append(m.PlayerSamples, csraw.PlayerSample{
+		Tick: 500, Round: 1, PlayerSlot: 2, Team: csraw.TeamCT,
 		HP: 100, EquipValue: 4750,
 	})
 	// PlayersAtEnd already excludes slot 2 (set to {0, 1} in the synthetic).
@@ -193,72 +193,72 @@ func TestYaw0to360(t *testing.T) {
 	}
 }
 
-func newSyntheticMatch() *csraw2.Match {
-	return &csraw2.Match{
-		Header: csraw2.Header{
-			CSRawVersion:       csraw2.Version,
-			CSRawSchemaVersion: csraw2.SchemaVersion,
+func newSyntheticMatch() *csraw.Match {
+	return &csraw.Match{
+		Header: csraw.Header{
+			CSRawVersion:       csraw.Version,
+			CSRawSchemaVersion: csraw.SchemaVersion,
 			DemoHash:           "sha256:abc123",
 			Map:                "de_nuke",
 			Tickrate:           64,
 			MatchType:          "competitive",
 			MatchDate:          "2026-04-29",
 			Tier:               "personal",
-			Players: []csraw2.Player{
+			Players: []csraw.Player{
 				{Slot: 0, SteamID: "1001", Name: "alice", StartingTeam: "T"},
 				{Slot: 1, SteamID: "1002", Name: "bob", StartingTeam: "CT"},
 			},
-			Rounds: []csraw2.Round{
+			Rounds: []csraw.Round{
 				{N: 1, StartTick: 100, FreezeEndTick: 200, EndTick: 1000,
 					Winner: "T", CTScoreAfter: 0, TScoreAfter: 1, Phase: "regulation",
 					PlayersAtEnd: []uint8{0, 1}},
 			},
 			WeaponTable: map[string]string{"1": "knife", "7": "ak47"},
-			Sampling: csraw2.Sampling{BaselineHz: 16, EventWindowHz: 64,
+			Sampling: csraw.Sampling{BaselineHz: 16, EventWindowHz: 64,
 				EventWindowRadiusTicks: 32, FreezeTimeSampled: true, ProjectileHz: 32},
 		},
-		Kills: []csraw2.Kill{
+		Kills: []csraw.Kill{
 			{Tick: 350, Round: 1, KillerSlot: 0, VictimSlot: 1, AssisterSlot: -1,
 				WeaponID: 7, IsHeadshot: true,
 				KillerPosX: 100, VictimPosX: 110, VictimYawDeg: -13500},
 		},
-		Damages: []csraw2.Damage{
+		Damages: []csraw.Damage{
 			{Tick: 348, Round: 1, AttackerSlot: 0, VictimSlot: 1, WeaponID: 7,
-				HealthDamage: 100, HitGroup: csraw2.HitGroupChest},
+				HealthDamage: 100, HitGroup: csraw.HitGroupChest},
 			// World damage (attacker_slot = -1) — should be filtered.
 			{Tick: 360, Round: 1, AttackerSlot: -1, VictimSlot: 1, WeaponID: 0,
-				HealthDamage: 5, HitGroup: csraw2.HitGroupGeneric},
+				HealthDamage: 5, HitGroup: csraw.HitGroupGeneric},
 		},
-		WeaponFires: []csraw2.WeaponFire{
+		WeaponFires: []csraw.WeaponFire{
 			{Tick: 345, Round: 1, ShooterSlot: 0, WeaponID: 7, VelX: 34, VelY: 0},
 			// Knife "fire" — should be filtered.
 			{Tick: 100, Round: 1, ShooterSlot: 0, WeaponID: 1},
 		},
-		Flashes: []csraw2.Flash{
+		Flashes: []csraw.Flash{
 			{Tick: 320, Round: 1, AttackerSlot: 0, VictimSlot: 1,
 				FlashDurationMS: 1850, VictimPosX: 110, VictimYawDeg: -13500},
 		},
-		GrenadeThrows: []csraw2.GrenadeThrow{
-			{Tick: 250, Round: 1, ThrowerSlot: 0, GrenadeType: csraw2.GrenadeFlash,
+		GrenadeThrows: []csraw.GrenadeThrow{
+			{Tick: 250, Round: 1, ThrowerSlot: 0, GrenadeType: csraw.GrenadeFlash,
 				ThrowPosX: 90, ProjectileID: 1001},
 		},
-		GrenadeDetonations: []csraw2.GrenadeDetonate{
-			{Tick: 290, Round: 1, ProjectileID: 1001, GrenadeType: csraw2.GrenadeFlash,
+		GrenadeDetonations: []csraw.GrenadeDetonate{
+			{Tick: 290, Round: 1, ProjectileID: 1001, GrenadeType: csraw.GrenadeFlash,
 				PosX: 105, PosY: 205, PosZ: 70},
 		},
-		PlayerSamples: []csraw2.PlayerSample{
+		PlayerSamples: []csraw.PlayerSample{
 			// Round 1 baseline (just before/at freeze end).
-			{Tick: 200, Round: 1, PlayerSlot: 0, Team: csraw2.TeamT,
+			{Tick: 200, Round: 1, PlayerSlot: 0, Team: csraw.TeamT,
 				HP: 100, EquipValue: 4750, Money: 800,
 				PosX: 90, PosY: 190, PosZ: 64},
-			{Tick: 200, Round: 1, PlayerSlot: 1, Team: csraw2.TeamCT,
+			{Tick: 200, Round: 1, PlayerSlot: 1, Team: csraw.TeamCT,
 				HP: 100, EquipValue: 4750, Money: 800,
 				PosX: 110, PosY: 210, PosZ: 64},
 			// End of round.
-			{Tick: 999, Round: 1, PlayerSlot: 0, Team: csraw2.TeamT,
+			{Tick: 999, Round: 1, PlayerSlot: 0, Team: csraw.TeamT,
 				HP: 100, EquipValue: 4750, Money: 3500,
 				PosX: 200, PosY: 300, PosZ: 64},
-			{Tick: 999, Round: 1, PlayerSlot: 1, Team: csraw2.TeamCT,
+			{Tick: 999, Round: 1, PlayerSlot: 1, Team: csraw.TeamCT,
 				HP: 0, EquipValue: 0, Money: 100,
 				PosX: 110, PosY: 210, PosZ: 64},
 		},
@@ -299,12 +299,12 @@ func TestToRawMatch_Incomplete(t *testing.T) {
 // must resolve it for the round, and leave it unknown without an assister.
 func TestToRawMatch_AssisterTeam(t *testing.T) {
 	m := newSyntheticMatch()
-	m.Header.Players = append(m.Header.Players, csraw2.Player{
+	m.Header.Players = append(m.Header.Players, csraw.Player{
 		Slot: 2, SteamID: "1003", Name: "carol", StartingTeam: "CT",
 	})
 	// Carol started CT but plays this round as T.
-	m.PlayerSamples = append(m.PlayerSamples, csraw2.PlayerSample{
-		Tick: 200, Round: 1, PlayerSlot: 2, Team: csraw2.TeamT, HP: 100,
+	m.PlayerSamples = append(m.PlayerSamples, csraw.PlayerSample{
+		Tick: 200, Round: 1, PlayerSlot: 2, Team: csraw.TeamT, HP: 100,
 	})
 	assisted := m.Kills[0]
 	assisted.AssisterSlot = 2

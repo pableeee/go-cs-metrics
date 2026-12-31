@@ -1,4 +1,4 @@
-// Package parserv2 walks a CS2 .dem file and produces a csraw2.Match.
+// Package parserv2 walks a CS2 .dem file and produces a csraw.Match.
 //
 // Compared to the v1 parser, parserv2 captures every field the v2 schema
 // asks for: full velocity vectors at every weapon fire, per-tick player
@@ -6,8 +6,8 @@
 // visibility mask, ammo, scoped/reload flags), bomb actions, item pickups
 // and drops, equip changes, chat commands, and grenade detonations.
 //
-// The output is a fully populated *csraw2.Match ready to be handed to
-// csraw2.Write. The aggregator is not involved; v2 deliberately decouples
+// The output is a fully populated *csraw.Match ready to be handed to
+// csraw.Write. The aggregator is not involved; v2 deliberately decouples
 // the demoinfocs pass from the metrics pipeline.
 package parserv2
 
@@ -28,7 +28,7 @@ import (
 	"github.com/markus-wa/demoinfocs-golang/v5/pkg/demoinfocs/events"
 	"github.com/markus-wa/demoinfocs-golang/v5/pkg/demoinfocs/msg"
 
-	"github.com/pable/go-cs-metrics/internal/csraw2"
+	"github.com/pable/csraw"
 )
 
 // Source 2 eye/head offsets (Hammer units) — PositionEyes() panics on
@@ -52,14 +52,14 @@ const (
 const quickHashBytes = 64 << 10 // 64 KB
 
 // ParseDemoV2 parses the demo at path and returns a fully populated
-// csraw2.Match. tier is recorded verbatim into header.tier ("pro",
+// csraw.Match. tier is recorded verbatim into header.tier ("pro",
 // "faceit-5", …); matchType ("competitive" / "wingman" / etc.) into
 // header.match_type.
 //
 // Memory note: like the v1 parser, this allocates heavily inside
 // demoinfocs. Callers parsing many demos should set GOMEMLIMIT and run
 // sequentially; see internal/parser/parser.go for the analysis.
-func ParseDemoV2(path, tier, matchType string) (*csraw2.Match, error) {
+func ParseDemoV2(path, tier, matchType string) (*csraw.Match, error) {
 	f, err := os.Open(path)
 	if err != nil {
 		return nil, fmt.Errorf("open demo: %w", err)
@@ -90,8 +90,8 @@ func ParseDemoV2(path, tier, matchType string) (*csraw2.Match, error) {
 	defer p.Close()
 
 	s := newState()
-	s.match.Header.CSRawVersion = csraw2.Version
-	s.match.Header.CSRawSchemaVersion = csraw2.SchemaVersion
+	s.match.Header.CSRawVersion = csraw.Version
+	s.match.Header.CSRawSchemaVersion = csraw.SchemaVersion
 	s.match.Header.Writer = "go-cs-metrics/parserv2"
 	s.match.Header.DemoHash = "sha256:" + fullHash
 	s.match.Header.QuickHash = "sha256:" + quickHash
@@ -100,7 +100,7 @@ func ParseDemoV2(path, tier, matchType string) (*csraw2.Match, error) {
 	s.match.Header.Tier = tier
 	s.match.Header.MatchType = matchType
 	s.match.Header.MatchDate = matchDate(fi.ModTime())
-	s.match.Header.Sampling = csraw2.Sampling{
+	s.match.Header.Sampling = csraw.Sampling{
 		BaselineHz:             BaselineHz,
 		EventWindowHz:          EventWindowHz,
 		EventWindowRadiusTicks: EventWindowRadiusTicks,
@@ -270,11 +270,11 @@ func (s *state) registerHandlers(p demoinfocs.Parser) {
 	p.RegisterEventHandler(func(e events.InfernoStart) { s.onInfernoStart(p, e) })
 	p.RegisterEventHandler(func(e events.InfernoExpired) { s.onInfernoExpired(p, e) })
 
-	p.RegisterEventHandler(func(e events.BombPlantBegin) { s.onBomb(p, csraw2.BombActionPlantBegin, e.Player, e.Site, false) })
-	p.RegisterEventHandler(func(e events.BombPlanted) { s.onBomb(p, csraw2.BombActionPlantComplete, e.Player, e.Site, false) })
-	p.RegisterEventHandler(func(e events.BombDefuseStart) { s.onBomb(p, csraw2.BombActionDefuseBegin, e.Player, events.BomsiteUnknown, e.HasKit) })
-	p.RegisterEventHandler(func(e events.BombDefused) { s.onBomb(p, csraw2.BombActionDefuseComplete, e.Player, e.Site, false) })
-	p.RegisterEventHandler(func(e events.BombExplode) { s.onBomb(p, csraw2.BombActionExplode, nil, e.Site, false) })
+	p.RegisterEventHandler(func(e events.BombPlantBegin) { s.onBomb(p, csraw.BombActionPlantBegin, e.Player, e.Site, false) })
+	p.RegisterEventHandler(func(e events.BombPlanted) { s.onBomb(p, csraw.BombActionPlantComplete, e.Player, e.Site, false) })
+	p.RegisterEventHandler(func(e events.BombDefuseStart) { s.onBomb(p, csraw.BombActionDefuseBegin, e.Player, events.BomsiteUnknown, e.HasKit) })
+	p.RegisterEventHandler(func(e events.BombDefused) { s.onBomb(p, csraw.BombActionDefuseComplete, e.Player, e.Site, false) })
+	p.RegisterEventHandler(func(e events.BombExplode) { s.onBomb(p, csraw.BombActionExplode, nil, e.Site, false) })
 
 	p.RegisterEventHandler(func(e events.ItemPickup) { s.onItemPickup(p, e) })
 	p.RegisterEventHandler(func(e events.ItemDrop) { s.onItemDrop(p, e) })
@@ -308,7 +308,7 @@ func (s *state) onFreezetimeEnd(p demoinfocs.Parser) {
 	s.freezeEndTick = p.GameState().IngameTick()
 
 	// Inventory snapshot at freeze end, and schedule the buy-time-end one.
-	s.snapshotAlive(p, csraw2.InventoryFreezeEnd, s.freezeEndTick)
+	s.snapshotAlive(p, csraw.InventoryFreezeEnd, s.freezeEndTick)
 	tickrate := p.TickRate()
 	if tickrate <= 0 {
 		tickrate = 64
@@ -339,7 +339,7 @@ func (s *state) onRoundEnd(p demoinfocs.Parser, e events.RoundEnd) {
 	gs := p.GameState()
 	s.buyTimeEndTick = 0 // round over before buy time expired: no snapshot
 	s.refreshPlayerMeta(p)
-	s.snapshotAlive(p, csraw2.InventoryRoundEnd, endTick)
+	s.snapshotAlive(p, csraw.InventoryRoundEnd, endTick)
 	ctScore, tScore := 0, 0
 	if gs.TeamCounterTerrorists() != nil {
 		ctScore = gs.TeamCounterTerrorists().Score()
@@ -363,7 +363,7 @@ func (s *state) onRoundEnd(p demoinfocs.Parser, e events.RoundEnd) {
 		}
 	}
 
-	s.match.Header.Rounds = append(s.match.Header.Rounds, csraw2.Round{
+	s.match.Header.Rounds = append(s.match.Header.Rounds, csraw.Round{
 		N:             s.roundNumber,
 		StartTick:     s.roundStartTick,
 		FreezeEndTick: s.freezeEndTick,
@@ -394,7 +394,7 @@ func (s *state) onKill(p demoinfocs.Parser, e events.Kill) {
 	if !ok {
 		return
 	}
-	row := csraw2.Kill{
+	row := csraw.Kill{
 		Tick:                  int32(tick),
 		Round:                 int16(s.roundNumber),
 		KillerSlot:            s.slotForOptional(e.Killer),
@@ -444,7 +444,7 @@ func (s *state) onKill(p demoinfocs.Parser, e events.Kill) {
 	// The victim's inventory is still intact when the Kill event fires
 	// (verified against the per-tick inventory just before death), so this
 	// records what the player died holding — e.g. unused grenades.
-	s.snapshotInventory(e.Victim, victimSlot, csraw2.InventoryDeath, tick)
+	s.snapshotInventory(e.Victim, victimSlot, csraw.InventoryDeath, tick)
 }
 
 func (s *state) onPlayerHurt(p demoinfocs.Parser, e events.PlayerHurt) {
@@ -464,7 +464,7 @@ func (s *state) onPlayerHurt(p demoinfocs.Parser, e events.PlayerHurt) {
 	preHP := clampUint8Int(e.Player.Health() + e.HealthDamageTaken)
 	preArmor := clampUint8Int(e.Player.Armor() + e.ArmorDamageTaken)
 
-	row := csraw2.Damage{
+	row := csraw.Damage{
 		Tick:            int32(p.GameState().IngameTick()),
 		Round:           int16(s.roundNumber),
 		AttackerSlot:    s.slotForOptional(e.Attacker),
@@ -506,7 +506,7 @@ func (s *state) onWeaponFire(p demoinfocs.Parser, e events.WeaponFire) {
 	pos := e.Shooter.Position()
 	vel := s.playerVelocity(e.Shooter, tick)
 
-	row := csraw2.WeaponFire{
+	row := csraw.WeaponFire{
 		Tick:        int32(tick),
 		Round:       int16(s.roundNumber),
 		ShooterSlot: slot,
@@ -543,7 +543,7 @@ func (s *state) onPlayerFlashed(p demoinfocs.Parser, e events.PlayerFlashed) {
 	}
 
 	pos := e.Player.Position()
-	row := csraw2.Flash{
+	row := csraw.Flash{
 		Tick:            int32(p.GameState().IngameTick()),
 		Round:           int16(s.roundNumber),
 		AttackerSlot:    attackerSlot,
@@ -593,7 +593,7 @@ func (s *state) onProjectileThrow(p demoinfocs.Parser, e events.GrenadeProjectil
 
 	tp := thrower.Position()
 	tv := s.playerVelocity(thrower, p.GameState().IngameTick())
-	row := csraw2.GrenadeThrow{
+	row := csraw.GrenadeThrow{
 		Tick:          int32(p.GameState().IngameTick()),
 		Round:         int16(s.roundNumber),
 		ThrowerSlot:   throwerSlot,
@@ -632,12 +632,12 @@ func (s *state) onGrenadeDetonate(p demoinfocs.Parser, ge events.GrenadeEvent) {
 	var pid uint32
 	if ap, ok := s.activeProjectiles[ge.GrenadeEntityID]; ok {
 		pid = ap.projectileID
-		if gtype == csraw2.GrenadeHE {
+		if gtype == csraw.GrenadeHE {
 			ap.detonated = true
 			s.heBlasts = append(s.heBlasts, heBlast{pid, ap.ownerSlot, ge.Position})
 		}
 	}
-	row := csraw2.GrenadeDetonate{
+	row := csraw.GrenadeDetonate{
 		Tick:         int32(p.GameState().IngameTick()),
 		Round:        int16(s.roundNumber),
 		ProjectileID: pid,
@@ -656,11 +656,11 @@ func (s *state) onBomb(p demoinfocs.Parser, action uint8, player *common.Player,
 		return
 	}
 	tick := p.GameState().IngameTick()
-	if action == csraw2.BombActionPlantComplete {
+	if action == csraw.BombActionPlantComplete {
 		s.bombPlantTick = tick
 	}
 
-	row := csraw2.BombAction{
+	row := csraw.BombAction{
 		Tick:       int32(tick),
 		Round:      int16(s.roundNumber),
 		Action:     action,
@@ -685,7 +685,7 @@ func (s *state) onItemPickup(p demoinfocs.Parser, e events.ItemPickup) {
 		return
 	}
 	pos := e.Player.Position()
-	s.match.ItemPickups = append(s.match.ItemPickups, csraw2.ItemPickup{
+	s.match.ItemPickups = append(s.match.ItemPickups, csraw.ItemPickup{
 		Tick:       int32(p.GameState().IngameTick()),
 		Round:      int16(s.roundNumber),
 		PlayerSlot: slot,
@@ -706,7 +706,7 @@ func (s *state) onItemDrop(p demoinfocs.Parser, e events.ItemDrop) {
 		return
 	}
 	pos := e.Player.Position()
-	s.match.ItemDrops = append(s.match.ItemDrops, csraw2.ItemDrop{
+	s.match.ItemDrops = append(s.match.ItemDrops, csraw.ItemDrop{
 		Tick:       int32(p.GameState().IngameTick()),
 		Round:      int16(s.roundNumber),
 		PlayerSlot: slot,
@@ -731,7 +731,7 @@ func (s *state) onItemEquip(p demoinfocs.Parser, e events.ItemEquip) {
 		return
 	}
 	s.currentWeapon[slot] = wid
-	s.match.EquipChanges = append(s.match.EquipChanges, csraw2.EquipChange{
+	s.match.EquipChanges = append(s.match.EquipChanges, csraw.EquipChange{
 		Tick:         int32(p.GameState().IngameTick()),
 		Round:        int16(s.roundNumber),
 		PlayerSlot:   slot,
@@ -748,7 +748,7 @@ func (s *state) onChat(p demoinfocs.Parser, e events.ChatMessage) {
 	if !ok {
 		return
 	}
-	s.match.ChatCommands = append(s.match.ChatCommands, csraw2.ChatCommand{
+	s.match.ChatCommands = append(s.match.ChatCommands, csraw.ChatCommand{
 		Tick:       int32(p.GameState().IngameTick()),
 		Round:      int16(s.roundNumber),
 		PlayerSlot: slot,
@@ -784,7 +784,7 @@ func (s *state) onFrameDone(p demoinfocs.Parser) {
 	// still running when buy time expires).
 	if s.buyTimeEndTick > 0 && tick >= s.buyTimeEndTick {
 		s.buyTimeEndTick = 0
-		s.snapshotAlive(p, csraw2.InventoryBuyTimeEnd, tick)
+		s.snapshotAlive(p, csraw.InventoryBuyTimeEnd, tick)
 	}
 
 	// Player samples — baseline rate.
@@ -845,11 +845,11 @@ func (s *state) emitPlayerSamples(tick int, players []*common.Player) {
 			activeWeaponID = s.weaponIDFor(w.Type)
 		}
 
-		s.match.PlayerSamples = append(s.match.PlayerSamples, csraw2.PlayerSample{
+		s.match.PlayerSamples = append(s.match.PlayerSamples, csraw.PlayerSample{
 			Tick:                 int32(tick),
 			Round:                int16(s.roundNumber),
 			PlayerSlot:           obs.slot,
-			DensityTier:          csraw2.DensityBaseline,
+			DensityTier:          csraw.DensityBaseline,
 			Team:                 teamID(obs.p.Team),
 			PosX:                 quantPos(pos.X),
 			PosY:                 quantPos(pos.Y),
@@ -897,11 +897,11 @@ func (s *state) emitProjectileSamples(p demoinfocs.Parser, tick int) {
 			velY = quantVel(vec.Y)
 			velZ = quantVel(vec.Z)
 		}
-		s.match.ProjectileSamples = append(s.match.ProjectileSamples, csraw2.ProjectileSample{
+		s.match.ProjectileSamples = append(s.match.ProjectileSamples, csraw.ProjectileSample{
 			Tick:              int32(tick),
 			Round:             int16(s.roundNumber),
 			ProjectileID:      ap.projectileID,
-			Kind:              csraw2.ProjectileKindGrenade,
+			Kind:              csraw.ProjectileKindGrenade,
 			Subtype:           ap.grenadeType,
 			OwnerSlot:         ap.ownerSlot,
 			PosX:              quantPos(pos.X),
@@ -946,7 +946,7 @@ func (s *state) scanFirstSights(tick int, players []*common.Player) {
 			obsPos := observer.Position()
 			enPos := enemy.Position()
 			totalDeg, pitchDev, yawDev := crosshairAngles(observer, enemy)
-			s.match.FirstSights = append(s.match.FirstSights, csraw2.FirstSight{
+			s.match.FirstSights = append(s.match.FirstSights, csraw.FirstSight{
 				Tick:             int32(tick),
 				Round:            int16(s.roundNumber),
 				ObserverSlot:     obsSlot,
@@ -1039,53 +1039,53 @@ func (s *state) weaponIDForEquipment(eq *common.Equipment) uint8 {
 func (s *state) computeFlags(p *common.Player) uint16 {
 	var f uint16
 	if p.IsAlive() {
-		f |= csraw2.FlagAlive
+		f |= csraw.FlagAlive
 	}
 	if p.HasDefuseKit() {
-		f |= csraw2.FlagHasKit
+		f |= csraw.FlagHasKit
 	}
 	if p.HasHelmet() {
-		f |= csraw2.FlagHasHelmet
+		f |= csraw.FlagHasHelmet
 	}
 	if p.IsScoped() {
-		f |= csraw2.FlagIsScoped
+		f |= csraw.FlagIsScoped
 	}
 	if p.IsWalking() {
-		f |= csraw2.FlagIsWalking
+		f |= csraw.FlagIsWalking
 	}
 	if p.IsDucking() {
-		f |= csraw2.FlagIsDucking
+		f |= csraw.FlagIsDucking
 	}
 	if p.IsAirborne() {
-		f |= csraw2.FlagIsInAir
+		f |= csraw.FlagIsInAir
 	} else {
-		f |= csraw2.FlagIsOnGround
+		f |= csraw.FlagIsOnGround
 	}
 	if p.FlashDurationTimeRemaining().Milliseconds() > 1500 {
-		f |= csraw2.FlagIsBlind
+		f |= csraw.FlagIsBlind
 	}
 	// Populated from schema 2.5.0 on; always 0 in older archives.
 	if p.IsReloading {
-		f |= csraw2.FlagIsReloading
+		f |= csraw.FlagIsReloading
 	}
 	if p.IsPlanting {
-		f |= csraw2.FlagIsPlanting
+		f |= csraw.FlagIsPlanting
 	}
 	if p.IsDefusing {
-		f |= csraw2.FlagIsDefusing
+		f |= csraw.FlagIsDefusing
 	}
 	for _, w := range p.Inventory {
 		if w != nil && w.Type == common.EqBomb {
-			f |= csraw2.FlagIsBombCarrier
+			f |= csraw.FlagIsBombCarrier
 			break
 		}
 	}
 	// Populated from schema 2.6.0 on; always 0 in older archives.
 	if s.eyeInSmoke(eyePosition(p)) {
-		f |= csraw2.FlagIsInSmoke
+		f |= csraw.FlagIsInSmoke
 	}
 	if s.feetInFlames(p.Position()) {
-		f |= csraw2.FlagIsInFlames
+		f |= csraw.FlagIsInFlames
 	}
 	return f
 }
@@ -1186,7 +1186,7 @@ func (s *state) snapshotInventory(pl *common.Player, slot uint8, reason uint8, t
 	}
 	start := len(s.match.Inventory)
 	add := func(t common.EquipmentType, count, clip int) {
-		s.match.Inventory = append(s.match.Inventory, csraw2.InventoryItem{
+		s.match.Inventory = append(s.match.Inventory, csraw.InventoryItem{
 			Tick:        int32(tick),
 			Round:       int16(s.roundNumber),
 			PlayerSlot:  slot,

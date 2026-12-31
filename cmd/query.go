@@ -10,7 +10,7 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/pable/go-cs-metrics/internal/csraw2"
+	"github.com/pable/csraw"
 	"github.com/pable/go-cs-metrics/internal/roundquery"
 )
 
@@ -99,15 +99,15 @@ func init() {
 	_ = queryCmd.MarkFlagRequired("dir")
 }
 
-// loadCSRaw2 opens the archive at path and decodes it into a csraw2.Match.
+// loadCSRaw2 opens the archive at path and decodes it into a csraw.Match.
 // Used by `query --dir` to walk a tree of v2 intermediate files.
-func loadCSRaw2(path string) (*csraw2.Match, error) {
+func loadCSRaw2(path string) (*csraw.Match, error) {
 	f, err := os.Open(path)
 	if err != nil {
 		return nil, err
 	}
 	defer f.Close()
-	return csraw2.Read(f)
+	return csraw.Read(f)
 }
 
 func runQuery(cmd *cobra.Command, args []string) error {

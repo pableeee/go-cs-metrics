@@ -4,7 +4,7 @@ import (
 	common "github.com/markus-wa/demoinfocs-golang/v5/pkg/demoinfocs/common"
 	"github.com/markus-wa/demoinfocs-golang/v5/pkg/demoinfocs/events"
 
-	"github.com/pable/go-cs-metrics/internal/csraw2"
+	"github.com/pable/csraw"
 )
 
 // grenadeTypeFromEquipment maps a demoinfocs EquipmentType to the v2
@@ -15,15 +15,15 @@ import (
 func grenadeTypeFromEquipment(t common.EquipmentType) uint8 {
 	switch t {
 	case common.EqSmoke:
-		return csraw2.GrenadeSmoke
+		return csraw.GrenadeSmoke
 	case common.EqFlash:
-		return csraw2.GrenadeFlash
+		return csraw.GrenadeFlash
 	case common.EqHE:
-		return csraw2.GrenadeHE
+		return csraw.GrenadeHE
 	case common.EqMolotov, common.EqIncendiary:
-		return csraw2.GrenadeMolotov
+		return csraw.GrenadeMolotov
 	case common.EqDecoy:
-		return csraw2.GrenadeDecoy
+		return csraw.GrenadeDecoy
 	}
 	return 0
 }
@@ -44,13 +44,13 @@ func teamLabel(t common.Team) string {
 func teamID(t common.Team) uint8 {
 	switch t {
 	case common.TeamTerrorists:
-		return csraw2.TeamT
+		return csraw.TeamT
 	case common.TeamCounterTerrorists:
-		return csraw2.TeamCT
+		return csraw.TeamCT
 	case common.TeamSpectators:
-		return csraw2.TeamSpectators
+		return csraw.TeamSpectators
 	}
-	return csraw2.TeamUnknown
+	return csraw.TeamUnknown
 }
 
 // hitGroupID maps a demoinfocs HitGroup to its v2 enum value. The mapping
@@ -59,36 +59,36 @@ func teamID(t common.Team) uint8 {
 func hitGroupID(hg events.HitGroup) uint8 {
 	switch hg {
 	case events.HitGroupHead:
-		return csraw2.HitGroupHead
+		return csraw.HitGroupHead
 	case events.HitGroupChest:
-		return csraw2.HitGroupChest
+		return csraw.HitGroupChest
 	case events.HitGroupStomach:
-		return csraw2.HitGroupStomach
+		return csraw.HitGroupStomach
 	case events.HitGroupLeftArm:
-		return csraw2.HitGroupLeftArm
+		return csraw.HitGroupLeftArm
 	case events.HitGroupRightArm:
-		return csraw2.HitGroupRightArm
+		return csraw.HitGroupRightArm
 	case events.HitGroupLeftLeg:
-		return csraw2.HitGroupLeftLeg
+		return csraw.HitGroupLeftLeg
 	case events.HitGroupRightLeg:
-		return csraw2.HitGroupRightLeg
+		return csraw.HitGroupRightLeg
 	case events.HitGroupNeck:
-		return csraw2.HitGroupNeck
+		return csraw.HitGroupNeck
 	case events.HitGroupGear:
-		return csraw2.HitGroupGear
+		return csraw.HitGroupGear
 	}
-	return csraw2.HitGroupGeneric
+	return csraw.HitGroupGeneric
 }
 
 // bombSiteID maps a demoinfocs Bombsite to the v2 enum.
 func bombSiteID(s events.Bombsite) uint8 {
 	switch s {
 	case events.BombsiteA:
-		return csraw2.BombSiteA
+		return csraw.BombSiteA
 	case events.BombsiteB:
-		return csraw2.BombSiteB
+		return csraw.BombSiteB
 	}
-	return csraw2.BombSiteNA
+	return csraw.BombSiteNA
 }
 
 // roundEndReasonString converts a demoinfocs RoundEndReason to a stable

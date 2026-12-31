@@ -6,7 +6,7 @@ import (
 	common "github.com/markus-wa/demoinfocs-golang/v5/pkg/demoinfocs/common"
 	st "github.com/markus-wa/demoinfocs-golang/v5/pkg/demoinfocs/sendtables"
 
-	"github.com/pable/go-cs-metrics/internal/csraw2"
+	"github.com/pable/csraw"
 )
 
 // firstSightPairKey deduplicates (observer, enemy) pairs within a round
@@ -30,7 +30,7 @@ type activeProjectile struct {
 // weapon-id table, projectile tracking, round-level scratch state, and the
 // match being built.
 type state struct {
-	match *csraw2.Match
+	match *csraw.Match
 
 	// Map name, captured from the CSVCMsg_ServerInfo net message during
 	// parsing. v5 removed the public Parser.Header() accessor, so we record
@@ -101,7 +101,7 @@ type state struct {
 
 func newState() *state {
 	return &state{
-		match:             &csraw2.Match{Header: csraw2.Header{WeaponTable: map[string]string{}, PlaceTable: map[string]string{}}},
+		match:             &csraw.Match{Header: csraw.Header{WeaponTable: map[string]string{}, PlaceTable: map[string]string{}}},
 		placeID:           map[string]uint8{},
 		nextPlace:         1,
 		slotByID:          map[uint64]uint8{},
@@ -141,7 +141,7 @@ func (s *state) slotFor(p *common.Player) (uint8, bool) {
 	s.slotByID[p.SteamID64] = slot
 	s.nextSlot++
 
-	s.match.Header.Players = append(s.match.Header.Players, csraw2.Player{
+	s.match.Header.Players = append(s.match.Header.Players, csraw.Player{
 		Slot:         slot,
 		SteamID:      strconv.FormatUint(p.SteamID64, 10),
 		Name:         p.Name,
@@ -181,31 +181,31 @@ func (s *state) weaponIDFor(t common.EquipmentType) uint8 {
 
 // placeIDFor returns the place id for the player's current Valve place
 // name, allocating a fresh id (and adding it to the header place_table) on
-// first sight. Returns csraw2.PlaceUnknown for a nil/world player, an empty
+// first sight. Returns csraw.PlaceUnknown for a nil/world player, an empty
 // name, or once 255 distinct names have been seen.
 func (s *state) placeIDFor(p *common.Player) uint8 {
 	if p == nil || p.Entity == nil {
-		return csraw2.PlaceUnknown
+		return csraw.PlaceUnknown
 	}
 	// Read the pawn prop directly instead of Player.LastPlaceName(), which
 	// uses PropertyValueMust and would panic on a demo lacking the prop.
 	pawn := p.PlayerPawnEntity()
 	if pawn == nil {
-		return csraw2.PlaceUnknown
+		return csraw.PlaceUnknown
 	}
 	v, ok := pawn.PropertyValue("m_szLastPlaceName")
 	if !ok {
-		return csraw2.PlaceUnknown
+		return csraw.PlaceUnknown
 	}
 	name, _ := v.Any.(string)
 	if name == "" {
-		return csraw2.PlaceUnknown
+		return csraw.PlaceUnknown
 	}
 	if id, ok := s.placeID[name]; ok {
 		return id
 	}
 	if s.nextPlace > 255 {
-		return csraw2.PlaceUnknown
+		return csraw.PlaceUnknown
 	}
 	id := uint8(s.nextPlace)
 	s.nextPlace++

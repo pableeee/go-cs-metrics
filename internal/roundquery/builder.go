@@ -4,13 +4,13 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/pable/go-cs-metrics/internal/csraw2"
+	"github.com/pable/csraw"
 )
 
-// BuildRecords converts a csraw2.Match into a slice of RoundRecords, one
+// BuildRecords converts a csraw.Match into a slice of RoundRecords, one
 // per round. If collectData is true, each record's ViewerData field is
 // populated with the per-round data needed by the 2D HTML viewer.
-func BuildRecords(m *csraw2.Match, matchFile, date string, collectData bool) []RoundRecord {
+func BuildRecords(m *csraw.Match, matchFile, date string, collectData bool) []RoundRecord {
 	if m == nil {
 		return nil
 	}
@@ -30,15 +30,15 @@ func BuildRecords(m *csraw2.Match, matchFile, date string, collectData bool) []R
 		if t, ok := startingTeams[slot]; ok {
 			return t
 		}
-		return csraw2.TeamUnknown
+		return csraw.TeamUnknown
 	}
 
 	// Index events by round number for O(1) lookup per round.
-	kills := indexByRound(m.Kills, func(k csraw2.Kill) int { return int(k.Round) })
-	damages := indexByRound(m.Damages, func(d csraw2.Damage) int { return int(d.Round) })
-	throws := indexByRound(m.GrenadeThrows, func(g csraw2.GrenadeThrow) int { return int(g.Round) })
-	detos := indexByRound(m.GrenadeDetonations, func(d csraw2.GrenadeDetonate) int { return int(d.Round) })
-	bombs := indexByRound(m.BombActions, func(b csraw2.BombAction) int { return int(b.Round) })
+	kills := indexByRound(m.Kills, func(k csraw.Kill) int { return int(k.Round) })
+	damages := indexByRound(m.Damages, func(d csraw.Damage) int { return int(d.Round) })
+	throws := indexByRound(m.GrenadeThrows, func(g csraw.GrenadeThrow) int { return int(g.Round) })
+	detos := indexByRound(m.GrenadeDetonations, func(d csraw.GrenadeDetonate) int { return int(d.Round) })
+	bombs := indexByRound(m.BombActions, func(b csraw.BombAction) int { return int(b.Round) })
 
 	// freeze-end samples per (round, slot) for equip values.
 	freezeEnd := indexFreezeEndSamples(m)
@@ -48,11 +48,11 @@ func BuildRecords(m *csraw2.Match, matchFile, date string, collectData bool) []R
 	samplesByRound := indexSamplesByRound(m.PlayerSamples)
 
 	// Viewer-only data sources.
-	var firesByRound map[int][]csraw2.WeaponFire
-	var projByRound map[int][]csraw2.ProjectileSample
+	var firesByRound map[int][]csraw.WeaponFire
+	var projByRound map[int][]csraw.ProjectileSample
 	if collectData {
-		firesByRound = indexByRound(m.WeaponFires, func(f csraw2.WeaponFire) int { return int(f.Round) })
-		projByRound = indexByRound(m.ProjectileSamples, func(s csraw2.ProjectileSample) int { return int(s.Round) })
+		firesByRound = indexByRound(m.WeaponFires, func(f csraw.WeaponFire) int { return int(f.Round) })
+		projByRound = indexByRound(m.ProjectileSamples, func(s csraw.ProjectileSample) int { return int(s.Round) })
 	}
 
 	weaponNameForID := func(id uint8) string {
@@ -81,15 +81,15 @@ func BuildRecords(m *csraw2.Match, matchFile, date string, collectData bool) []R
 }
 
 func buildRecord(
-	m *csraw2.Match,
-	r csraw2.Round,
+	m *csraw.Match,
+	r csraw.Round,
 	teamAt func(round int, slot uint8) uint8,
-	freezeEnd map[roundSlot]csraw2.PlayerSample,
-	samples []csraw2.PlayerSample,
-	kills []csraw2.Kill,
-	damages []csraw2.Damage,
-	throws []csraw2.GrenadeThrow,
-	bombs []csraw2.BombAction,
+	freezeEnd map[roundSlot]csraw.PlayerSample,
+	samples []csraw.PlayerSample,
+	kills []csraw.Kill,
+	damages []csraw.Damage,
+	throws []csraw.GrenadeThrow,
+	bombs []csraw.BombAction,
 	weaponNameForID func(uint8) string,
 	matchFile, date string,
 ) RoundRecord {
@@ -101,9 +101,9 @@ func buildRecord(
 			continue
 		}
 		switch teamAt(r.N, slot) {
-		case csraw2.TeamT:
+		case csraw.TeamT:
 			equipT += int(fe.EquipValue)
-		case csraw2.TeamCT:
+		case csraw.TeamCT:
 			equipCT += int(fe.EquipValue)
 		}
 	}
@@ -175,34 +175,34 @@ func classifyBuy(total int) string {
 }
 
 // countGrenades tallies utility throws by side.
-func countGrenades(throws []csraw2.GrenadeThrow, teamAt func(int, uint8) uint8, round int) (
+func countGrenades(throws []csraw.GrenadeThrow, teamAt func(int, uint8) uint8, round int) (
 	smokesT, smokesCT, flashesT, flashesCT, molotovsT, molotovsCT, hesT, hesCT int,
 ) {
 	for _, g := range throws {
 		side := teamAt(round, g.ThrowerSlot)
 		switch g.GrenadeType {
-		case csraw2.GrenadeSmoke:
-			if side == csraw2.TeamT {
+		case csraw.GrenadeSmoke:
+			if side == csraw.TeamT {
 				smokesT++
-			} else if side == csraw2.TeamCT {
+			} else if side == csraw.TeamCT {
 				smokesCT++
 			}
-		case csraw2.GrenadeFlash:
-			if side == csraw2.TeamT {
+		case csraw.GrenadeFlash:
+			if side == csraw.TeamT {
 				flashesT++
-			} else if side == csraw2.TeamCT {
+			} else if side == csraw.TeamCT {
 				flashesCT++
 			}
-		case csraw2.GrenadeMolotov:
-			if side == csraw2.TeamT {
+		case csraw.GrenadeMolotov:
+			if side == csraw.TeamT {
 				molotovsT++
-			} else if side == csraw2.TeamCT {
+			} else if side == csraw.TeamCT {
 				molotovsCT++
 			}
-		case csraw2.GrenadeHE:
-			if side == csraw2.TeamT {
+		case csraw.GrenadeHE:
+			if side == csraw.TeamT {
 				hesT++
-			} else if side == csraw2.TeamCT {
+			} else if side == csraw.TeamCT {
 				hesCT++
 			}
 		}
@@ -211,7 +211,7 @@ func countGrenades(throws []csraw2.GrenadeThrow, teamAt func(int, uint8) uint8, 
 }
 
 // sumHEDamage returns total HP damage dealt by HE grenades per side.
-func sumHEDamage(damages []csraw2.Damage, teamAt func(int, uint8) uint8, weaponNameForID func(uint8) string) (t, ct int) {
+func sumHEDamage(damages []csraw.Damage, teamAt func(int, uint8) uint8, weaponNameForID func(uint8) string) (t, ct int) {
 	for _, d := range damages {
 		if d.AttackerSlot < 0 {
 			continue
@@ -221,7 +221,7 @@ func sumHEDamage(damages []csraw2.Damage, teamAt func(int, uint8) uint8, weaponN
 		}
 		atkTeam := teamAt(int(d.Round), uint8(d.AttackerSlot))
 		// Exclude team damage (HE on own teammates is not side output).
-		if atkTeam != csraw2.TeamUnknown && atkTeam == teamAt(int(d.Round), d.VictimSlot) {
+		if atkTeam != csraw.TeamUnknown && atkTeam == teamAt(int(d.Round), d.VictimSlot) {
 			continue
 		}
 		// Cap at health actually lost (raw HealthDamage overshoots at low HP).
@@ -233,9 +233,9 @@ func sumHEDamage(damages []csraw2.Damage, teamAt func(int, uint8) uint8, weaponN
 			dmg = int(d.HealthDamage)
 		}
 		switch atkTeam {
-		case csraw2.TeamT:
+		case csraw.TeamT:
 			t += dmg
-		case csraw2.TeamCT:
+		case csraw.TeamCT:
 			ct += dmg
 		}
 	}
@@ -255,7 +255,7 @@ func isHEGrenadeName(name string) bool {
 }
 
 // countFlashKills returns kills where the killer's victim was flashed.
-func countFlashKills(kills []csraw2.Kill, teamAt func(int, uint8) uint8) (t, ct int) {
+func countFlashKills(kills []csraw.Kill, teamAt func(int, uint8) uint8) (t, ct int) {
 	for _, k := range kills {
 		if !k.FlashAssist {
 			continue
@@ -264,9 +264,9 @@ func countFlashKills(kills []csraw2.Kill, teamAt func(int, uint8) uint8) (t, ct 
 			continue
 		}
 		switch teamAt(int(k.Round), uint8(k.KillerSlot)) {
-		case csraw2.TeamT:
+		case csraw.TeamT:
 			t++
-		case csraw2.TeamCT:
+		case csraw.TeamCT:
 			ct++
 		}
 	}
@@ -274,15 +274,15 @@ func countFlashKills(kills []csraw2.Kill, teamAt func(int, uint8) uint8) (t, ct 
 }
 
 // bombEvents returns plant/defuse/explode flags plus the plant tick.
-func bombEvents(actions []csraw2.BombAction) (planted, defused, exploded bool, plantTick int) {
+func bombEvents(actions []csraw.BombAction) (planted, defused, exploded bool, plantTick int) {
 	for _, a := range actions {
 		switch a.Action {
-		case csraw2.BombActionPlantComplete:
+		case csraw.BombActionPlantComplete:
 			planted = true
 			plantTick = int(a.Tick)
-		case csraw2.BombActionDefuseComplete:
+		case csraw.BombActionDefuseComplete:
 			defused = true
-		case csraw2.BombActionExplode:
+		case csraw.BombActionExplode:
 			exploded = true
 		}
 	}
@@ -292,7 +292,7 @@ func bombEvents(actions []csraw2.BombAction) (planted, defused, exploded bool, p
 // countAliveAtTick returns alive player counts per side using the most
 // recent sample for each slot at-or-before targetTick. Round-scoped: only
 // samples whose Round matches round are considered.
-func countAliveAtTick(samples []csraw2.PlayerSample, targetTick int, teamAt func(int, uint8) uint8, round int) (aliveT, aliveCT int) {
+func countAliveAtTick(samples []csraw.PlayerSample, targetTick int, teamAt func(int, uint8) uint8, round int) (aliveT, aliveCT int) {
 	target := int32(targetTick)
 	type latest struct {
 		hp   uint8
@@ -319,9 +319,9 @@ func countAliveAtTick(samples []csraw2.PlayerSample, targetTick int, teamAt func
 			continue
 		}
 		switch teamAt(round, uint8(slot)) {
-		case csraw2.TeamT:
+		case csraw.TeamT:
 			aliveT++
-		case csraw2.TeamCT:
+		case csraw.TeamCT:
 			aliveCT++
 		}
 	}
@@ -330,7 +330,7 @@ func countAliveAtTick(samples []csraw2.PlayerSample, targetTick int, teamAt func
 
 // entrySideFromKills returns the side of whoever scored the first kill in
 // the round, or "" if there were none.
-func entrySideFromKills(kills []csraw2.Kill, teamAt func(int, uint8) uint8) string {
+func entrySideFromKills(kills []csraw.Kill, teamAt func(int, uint8) uint8) string {
 	if len(kills) == 0 {
 		return ""
 	}
@@ -362,8 +362,8 @@ func indexByRound[T any](rows []T, roundOf func(T) int) map[int][]T {
 	return out
 }
 
-func indexSamplesByRound(samples []csraw2.PlayerSample) map[int][]csraw2.PlayerSample {
-	out := map[int][]csraw2.PlayerSample{}
+func indexSamplesByRound(samples []csraw.PlayerSample) map[int][]csraw.PlayerSample {
+	out := map[int][]csraw.PlayerSample{}
 	for _, s := range samples {
 		out[int(s.Round)] = append(out[int(s.Round)], s)
 	}
@@ -373,9 +373,9 @@ func indexSamplesByRound(samples []csraw2.PlayerSample) map[int][]csraw2.PlayerS
 // indexFreezeEndSamples returns the first PlayerSample at-or-after each
 // round's freeze_end_tick per (round, slot). Mirrors the csraw2bridge helper
 // so equip values agree with the aggregator.
-func indexFreezeEndSamples(m *csraw2.Match) map[roundSlot]csraw2.PlayerSample {
+func indexFreezeEndSamples(m *csraw.Match) map[roundSlot]csraw.PlayerSample {
 	type bestEntry struct {
-		s    csraw2.PlayerSample
+		s    csraw.PlayerSample
 		diff int32
 	}
 	freezeEnds := map[int]int32{}
@@ -394,7 +394,7 @@ func indexFreezeEndSamples(m *csraw2.Match) map[roundSlot]csraw2.PlayerSample {
 			best[k] = bestEntry{s: s, diff: diff}
 		}
 	}
-	out := map[roundSlot]csraw2.PlayerSample{}
+	out := map[roundSlot]csraw.PlayerSample{}
 	for k, v := range best {
 		out[k] = v.s
 	}
@@ -403,7 +403,7 @@ func indexFreezeEndSamples(m *csraw2.Match) map[roundSlot]csraw2.PlayerSample {
 
 // buildRoundTeams produces (round → slot → team) using the latest sample
 // per (round, slot).
-func buildRoundTeams(m *csraw2.Match) map[int]map[uint8]uint8 {
+func buildRoundTeams(m *csraw.Match) map[int]map[uint8]uint8 {
 	out := map[int]map[uint8]uint8{}
 	for _, s := range m.PlayerSamples {
 		round := int(s.Round)
@@ -417,16 +417,16 @@ func buildRoundTeams(m *csraw2.Match) map[int]map[uint8]uint8 {
 
 // buildStartingTeams resolves header.players[].starting_team into csraw2 enum
 // values for fallback team lookups.
-func buildStartingTeams(players []csraw2.Player) map[uint8]uint8 {
+func buildStartingTeams(players []csraw.Player) map[uint8]uint8 {
 	out := map[uint8]uint8{}
 	for _, p := range players {
 		switch p.StartingTeam {
 		case "T":
-			out[p.Slot] = csraw2.TeamT
+			out[p.Slot] = csraw.TeamT
 		case "CT":
-			out[p.Slot] = csraw2.TeamCT
+			out[p.Slot] = csraw.TeamCT
 		default:
-			out[p.Slot] = csraw2.TeamUnknown
+			out[p.Slot] = csraw.TeamUnknown
 		}
 	}
 	return out

@@ -7,7 +7,7 @@ import (
 	common "github.com/markus-wa/demoinfocs-golang/v5/pkg/demoinfocs/common"
 	st "github.com/markus-wa/demoinfocs-golang/v5/pkg/demoinfocs/sendtables"
 
-	"github.com/pable/go-cs-metrics/internal/csraw2"
+	"github.com/pable/csraw"
 )
 
 // fakeEntity serves PropertyValue from a map; every other method of the
@@ -68,7 +68,7 @@ func TestInfernoTracking(t *testing.T) {
 	s.roundNumber = 3
 	ent := &fakeEntity{props: map[string]any{"m_fireCount": int32(1)}}
 	ent.setFlame(0, true, 100, 0, 0)
-	s.match.Infernos = []csraw2.Inferno{{Tick: 500, EndTick: 500, Round: 3, InfernoID: 1, ThrowerSlot: 2}}
+	s.match.Infernos = []csraw.Inferno{{Tick: 500, EndTick: 500, Round: 3, InfernoID: 1, ThrowerSlot: 2}}
 	s.infernos = []*trackedInferno{{entity: ent, ownerSlot: 2, startTick: 500,
 		pos: r3.Vector{X: 100}, flames: map[int]*flame{}}}
 	// Two molotovs land on the same tick; only the one by slot 2 is ours.
@@ -115,7 +115,7 @@ func TestInfernoTracking(t *testing.T) {
 // and must not panic.
 func TestInfernoMissingProps(t *testing.T) {
 	s := newState()
-	s.match.Infernos = []csraw2.Inferno{{}}
+	s.match.Infernos = []csraw.Inferno{{}}
 	s.infernos = []*trackedInferno{{entity: &fakeEntity{props: map[string]any{"m_fireCount": int32(3)}},
 		flames: map[int]*flame{}}}
 	s.updateInfernos(10)
@@ -140,31 +140,31 @@ func TestResolveDamageLinks(t *testing.T) {
 	}{
 		{"he own blast", common.EqHE, "hegrenade", 1, func(s *state) {
 			s.heBlasts = []heBlast{{5, 1, r3.Vector{X: 200}}, {6, 2, r3.Vector{X: 10}}}
-		}, 5, csraw2.ProjectileLinkUnique},
+		}, 5, csraw.ProjectileLinkUnique},
 		{"he two own blasts same tick", common.EqHE, "hegrenade", 1, func(s *state) {
 			s.heBlasts = []heBlast{{5, 1, r3.Vector{X: 200}}, {6, 1, r3.Vector{X: 10}}}
-		}, 6, csraw2.ProjectileLinkAmbiguous},
+		}, 6, csraw.ProjectileLinkAmbiguous},
 		{"he impact without position", common.EqHE, "hegrenade", 1, func(s *state) {
-			s.activeProjectiles[9] = &activeProjectile{projectileID: 5, grenadeType: csraw2.GrenadeHE, ownerSlot: 1}
-		}, 0, csraw2.ProjectileLinkNone},
+			s.activeProjectiles[9] = &activeProjectile{projectileID: 5, grenadeType: csraw.GrenadeHE, ownerSlot: 1}
+		}, 0, csraw.ProjectileLinkNone},
 		{"burn single fire", common.EqIncendiary, "inferno", 1, func(s *state) {
 			s.infernos = []*trackedInferno{burning(7, 1, 50), burning(8, 2, 0)}
-		}, 7, csraw2.ProjectileLinkUnique},
+		}, 7, csraw.ProjectileLinkUnique},
 		{"burn overlapping own fires", common.EqMolotov, "inferno", 1, func(s *state) {
 			s.infernos = []*trackedInferno{burning(7, 1, 50), burning(8, 1, 90)}
-		}, 7, csraw2.ProjectileLinkAmbiguous},
+		}, 7, csraw.ProjectileLinkAmbiguous},
 		{"burn second own fire out of reach", common.EqMolotov, "inferno", 1, func(s *state) {
 			s.infernos = []*trackedInferno{burning(7, 1, 50), burning(8, 1, 180)}
-		}, 7, csraw2.ProjectileLinkUnique},
+		}, 7, csraw.ProjectileLinkUnique},
 		{"bullet", common.EqAK47, "ak47", 1, func(s *state) {
 			s.heBlasts = []heBlast{{5, 1, r3.Vector{}}}
-		}, 0, csraw2.ProjectileLinkNone},
+		}, 0, csraw.ProjectileLinkNone},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			s := newState()
 			c.setup(s)
-			s.match.Damages = []csraw2.Damage{{AttackerSlot: c.attacker}}
+			s.match.Damages = []csraw.Damage{{AttackerSlot: c.attacker}}
 			s.queueDamageLink(0, c.weapon, c.engine)
 			s.resolveDamageLinks(100)
 			d := s.match.Damages[0]

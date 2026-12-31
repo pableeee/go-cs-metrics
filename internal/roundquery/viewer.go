@@ -4,22 +4,22 @@ import (
 	"sort"
 	"strconv"
 
-	"github.com/pable/go-cs-metrics/internal/csraw2"
+	"github.com/pable/csraw"
 )
 
 // buildViewerData composes the per-round payload that powers the 2D HTML
 // viewer. All inputs are already filtered to the target round.
 func buildViewerData(
-	m *csraw2.Match,
-	r csraw2.Round,
+	m *csraw.Match,
+	r csraw.Round,
 	teamAt func(round int, slot uint8) uint8,
-	samples []csraw2.PlayerSample,
-	kills []csraw2.Kill,
-	throws []csraw2.GrenadeThrow,
-	detos []csraw2.GrenadeDetonate,
-	bombs []csraw2.BombAction,
-	fires []csraw2.WeaponFire,
-	projSamples []csraw2.ProjectileSample,
+	samples []csraw.PlayerSample,
+	kills []csraw.Kill,
+	throws []csraw.GrenadeThrow,
+	detos []csraw.GrenadeDetonate,
+	bombs []csraw.BombAction,
+	fires []csraw.WeaponFire,
+	projSamples []csraw.ProjectileSample,
 	weaponNameForID func(uint8) string,
 ) *QueryViewerData {
 	players := make([]QueryPlayer, len(m.Header.Players))
@@ -52,23 +52,23 @@ func buildViewerData(
 
 // buildFrames groups per-tick PlayerSamples into one frame per unique tick,
 // emitting the compact viewer state for each alive player at that tick.
-func buildFrames(samples []csraw2.PlayerSample, teamAt func(int, uint8) uint8, round int, _ func(uint8) string) []QueryFrame {
+func buildFrames(samples []csraw.PlayerSample, teamAt func(int, uint8) uint8, round int, _ func(uint8) string) []QueryFrame {
 	byTick := map[int32][]QueryFrameState{}
 	for _, s := range samples {
 		flags := 0
 		if s.HP == 0 {
 			flags |= 1 << 0 // dead
 		}
-		if teamAt(int(s.Round), s.PlayerSlot) == csraw2.TeamT {
+		if teamAt(int(s.Round), s.PlayerSlot) == csraw.TeamT {
 			flags |= 1 << 1 // T
 		}
-		if s.Flags&csraw2.FlagIsBombCarrier != 0 {
+		if s.Flags&csraw.FlagIsBombCarrier != 0 {
 			flags |= 1 << 2
 		}
 		if s.Armor > 0 {
 			flags |= 1 << 3
 		}
-		if s.Flags&csraw2.FlagHasHelmet != 0 {
+		if s.Flags&csraw.FlagHasHelmet != 0 {
 			flags |= 1 << 4
 		}
 		byTick[s.Tick] = append(byTick[s.Tick], QueryFrameState{
@@ -98,7 +98,7 @@ func buildFrames(samples []csraw2.PlayerSample, teamAt func(int, uint8) uint8, r
 	return frames
 }
 
-func buildKills(kills []csraw2.Kill, weaponNameForID func(uint8) string) []QueryKill {
+func buildKills(kills []csraw.Kill, weaponNameForID func(uint8) string) []QueryKill {
 	out := make([]QueryKill, 0, len(kills))
 	for _, k := range kills {
 		out = append(out, QueryKill{
@@ -118,8 +118,8 @@ func buildKills(kills []csraw2.Kill, weaponNameForID func(uint8) string) []Query
 	return out
 }
 
-func buildGrenades(throws []csraw2.GrenadeThrow, detos []csraw2.GrenadeDetonate, teamAt func(int, uint8) uint8, round int) []QueryGrenade {
-	detoByPID := map[uint32]csraw2.GrenadeDetonate{}
+func buildGrenades(throws []csraw.GrenadeThrow, detos []csraw.GrenadeDetonate, teamAt func(int, uint8) uint8, round int) []QueryGrenade {
+	detoByPID := map[uint32]csraw.GrenadeDetonate{}
 	for _, d := range detos {
 		detoByPID[d.ProjectileID] = d
 	}
@@ -146,13 +146,13 @@ func buildGrenades(throws []csraw2.GrenadeThrow, detos []csraw2.GrenadeDetonate,
 
 // buildTrails groups ProjectileSamples (which are emitted for in-flight
 // grenades) into per-throw arcs.
-func buildTrails(throws []csraw2.GrenadeThrow, projSamples []csraw2.ProjectileSample) []QueryTrail {
+func buildTrails(throws []csraw.GrenadeThrow, projSamples []csraw.ProjectileSample) []QueryTrail {
 	if len(throws) == 0 || len(projSamples) == 0 {
 		return nil
 	}
 	pointsByPID := map[uint32][][3]int{}
 	for _, s := range projSamples {
-		if s.Kind != csraw2.ProjectileKindGrenade {
+		if s.Kind != csraw.ProjectileKindGrenade {
 			continue
 		}
 		pointsByPID[s.ProjectileID] = append(pointsByPID[s.ProjectileID], [3]int{
@@ -176,7 +176,7 @@ func buildTrails(throws []csraw2.GrenadeThrow, projSamples []csraw2.ProjectileSa
 		out = append(out, QueryTrail{
 			StartTick:  start,
 			EndTick:    end,
-			Type:       mapGrenadeType(g.GrenadeType, csraw2.TeamUnknown),
+			Type:       mapGrenadeType(g.GrenadeType, csraw.TeamUnknown),
 			ThrowerIdx: int(g.ThrowerSlot),
 			Points:     pts,
 		})
@@ -186,7 +186,7 @@ func buildTrails(throws []csraw2.GrenadeThrow, projSamples []csraw2.ProjectileSa
 
 // buildShots emits one entry per recorded shot. Weapon fires are already
 // per-shot in csraw2, so no dedup window is needed.
-func buildShots(fires []csraw2.WeaponFire) []QueryShot {
+func buildShots(fires []csraw.WeaponFire) []QueryShot {
 	out := make([]QueryShot, len(fires))
 	for i, f := range fires {
 		out[i] = QueryShot{Tick: int(f.Tick), Slot: f.ShooterSlot}
@@ -194,7 +194,7 @@ func buildShots(fires []csraw2.WeaponFire) []QueryShot {
 	return out
 }
 
-func buildBombs(actions []csraw2.BombAction) []QueryBomb {
+func buildBombs(actions []csraw.BombAction) []QueryBomb {
 	out := make([]QueryBomb, 0, len(actions))
 	for _, a := range actions {
 		viewerAction, ok := mapBombAction(a.Action)
@@ -214,9 +214,9 @@ func buildBombs(actions []csraw2.BombAction) []QueryBomb {
 
 func bombSiteLabel(s uint8) string {
 	switch s {
-	case csraw2.BombSiteA:
+	case csraw.BombSiteA:
 		return "A"
-	case csraw2.BombSiteB:
+	case csraw.BombSiteB:
 		return "B"
 	}
 	return ""
@@ -226,19 +226,19 @@ func bombSiteLabel(s uint8) string {
 // encoding, which splits smokes by throwing side.
 func mapGrenadeType(g uint8, throwerTeam uint8) int {
 	switch g {
-	case csraw2.GrenadeSmoke:
-		if throwerTeam == csraw2.TeamCT {
+	case csraw.GrenadeSmoke:
+		if throwerTeam == csraw.TeamCT {
 			return ViewerGrenadeCTSmoke
 		}
-		if throwerTeam == csraw2.TeamT {
+		if throwerTeam == csraw.TeamT {
 			return ViewerGrenadeTSmoke
 		}
 		return ViewerGrenadeSmoke
-	case csraw2.GrenadeFlash:
+	case csraw.GrenadeFlash:
 		return ViewerGrenadeFlash
-	case csraw2.GrenadeHE:
+	case csraw.GrenadeHE:
 		return ViewerGrenadeHE
-	case csraw2.GrenadeMolotov:
+	case csraw.GrenadeMolotov:
 		return ViewerGrenadeMolotov
 	}
 	return ViewerGrenadeSmoke
@@ -248,15 +248,15 @@ func mapGrenadeType(g uint8, throwerTeam uint8) int {
 // encoding. Returns ok=false for any action the viewer does not render.
 func mapBombAction(a uint8) (int, bool) {
 	switch a {
-	case csraw2.BombActionPlantBegin:
+	case csraw.BombActionPlantBegin:
 		return ViewerBombPlantBegin, true
-	case csraw2.BombActionPlantComplete:
+	case csraw.BombActionPlantComplete:
 		return ViewerBombPlanted, true
-	case csraw2.BombActionDefuseBegin:
+	case csraw.BombActionDefuseBegin:
 		return ViewerBombDefuseBegin, true
-	case csraw2.BombActionDefuseComplete:
+	case csraw.BombActionDefuseComplete:
 		return ViewerBombDefused, true
-	case csraw2.BombActionExplode:
+	case csraw.BombActionExplode:
 		return ViewerBombExploded, true
 	}
 	return 0, false

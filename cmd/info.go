@@ -7,7 +7,7 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/pable/go-cs-metrics/internal/csraw2"
+	"github.com/pable/csraw"
 	"github.com/pable/go-cs-metrics/internal/model"
 	"github.com/pable/go-cs-metrics/internal/parser"
 	"github.com/pable/go-cs-metrics/internal/storage"
@@ -103,7 +103,7 @@ func printCSRaw2Info(db *storage.DB, path string) error {
 	}
 	defer f.Close()
 
-	h, err := csraw2.ReadHeader(f)
+	h, err := csraw.ReadHeader(f)
 	if err != nil {
 		fmt.Printf("Format: csraw2.tar (header error: %v)\n", err)
 		fmt.Printf("Status: UNKNOWN\n")

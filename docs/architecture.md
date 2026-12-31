@@ -33,13 +33,8 @@ go-cs-metrics/
 └── internal/
     ├── model/
     │   └── model.go                 # all shared types (RawMatch, PlayerMatchStats, …); no external deps
-    ├── csraw2/                      # CSRaw v2 archive format
-    │   ├── csraw2.go                # constants (version, stream names, enums)
-    │   ├── types.go                 # header + event row types (parquet-tagged)
-    │   ├── reader.go                # Read / ReadHeader from a .csraw2.tar
-    │   └── writer.go                # Write a Match to .csraw2.tar
-    ├── parserv2/                    # .dem → csraw2.Match (Source 2 demoinfocs walker)
-    ├── csraw2bridge/                # csraw2.Match → model.RawMatch adapter for the aggregator
+    ├── parserv2/                    # .dem → csraw.Match (Source 2 demoinfocs walker)
+    ├── csraw2bridge/                # csraw.Match → model.RawMatch adapter for the aggregator
     ├── parser/parser.go             # legacy .dem → RawMatch direct walker (used by csraw2-compare validation only)
     ├── aggregator/
     │   ├── aggregator.go            # RawMatch → PlayerMatchStats + all segment types (19-pass pipeline)
@@ -56,7 +51,7 @@ go-cs-metrics/
     │   ├── role_queries.go          # `player --roles` queries (per-round, per-weapon, sniper/utility/flash event aggregates)
     │   ├── death_queries.go         # `deaths` command aggregations over player_death_events (by phase/weapon/distance/map)
     │   └── storage_test.go          # round-trip tests against :memory:
-    ├── roundquery/                  # CEL-based round filter + 2D viewer record builder over csraw2.Match
+    ├── roundquery/                  # CEL-based round filter + 2D viewer record builder over csraw.Match
     └── report/
         ├── report.go                # terminal table formatting
         └── deaths.go                # `deaths` command tables + phase/distance ordering
@@ -74,7 +69,7 @@ Two equivalent paths feed the same aggregator → storage → report chain:
 .dem file                              .csraw2.tar file
     │                                       │
     ▼                                       ▼
-[parserv2] ParseDemoV2 → *csraw2.Match  [csraw2] Read → *csraw2.Match
+[parserv2] ParseDemoV2 → *csraw.Match   [csraw] Read → *csraw.Match
     │       • SHA-256 hash                  │  • parquet decode
     │       • streams events to slices      │  • RAM: a few MB
     │       • RAM: 4–29 GB peak             │  • workers: many
@@ -82,7 +77,7 @@ Two equivalent paths feed the same aggregator → storage → report chain:
     │       • speed: ~3 min/demo            │
     │                                       │
     └──────────────────┬────────────────────┘
-                       │  *csraw2.Match
+                       │  *csraw.Match
                        ▼
 [csraw2bridge] ToRawMatch(m) → *model.RawMatch
                        │
@@ -107,13 +102,13 @@ Two equivalent paths feed the same aggregator → storage → report chain:
                PrintTrendTable / PrintAimTrendTable (trend command)
 ```
 
-The parser and aggregator are decoupled by `csraw2.Match` (intermediate, on-disk
+The parser and aggregator are decoupled by `csraw.Match` (intermediate, on-disk
 schema) and the `csraw2bridge` adapter that produces `*model.RawMatch` for the
 aggregator. This means:
 
 - The aggregator can be unit-tested with hand-crafted fixtures (no demo file required).
 - The parser can be swapped or extended without touching metric logic.
-- `.csraw2.tar` files bypass demoinfocs entirely — the reader produces the same `*csraw2.Match`, which the bridge converts to `*model.RawMatch`.
+- `.csraw2.tar` files bypass demoinfocs entirely — the reader produces the same `*csraw.Match`, which the bridge converts to `*model.RawMatch`.
 - Future output targets (JSON, HTML, Postgres) only need to replace the storage/report stages.
 
 ---
@@ -166,7 +161,7 @@ GOMEMLIMIT=4294967296 ./go-cs-metrics convert --dir ~/demos/pro/<event>/ --tier 
 ./go-cs-metrics replay --dir ~/demos/pro/<event>/
 ```
 
-See `docs/csraw-v2-spec.md` for the full format specification.
+See `docs/csraw-v2-spec.md` in the `csraw` repository for the full format specification.
 
 ---
 

@@ -2,7 +2,7 @@
 // evaluation for the `query` command.
 package roundquery
 
-import "github.com/pable/go-cs-metrics/internal/csraw2"
+import "github.com/pable/csraw"
 
 // QueryPlayer is the slim per-player identity exposed to the HTML viewer.
 type QueryPlayer struct {
@@ -218,13 +218,13 @@ const (
 	ViewerBombExploded    = 4
 )
 
-// teamLabel converts a csraw2.Team* constant to the "T"/"CT" string used in
+// teamLabel converts a csraw.Team* constant to the "T"/"CT" string used in
 // records and viewer output.
 func teamLabel(t uint8) string {
 	switch t {
-	case csraw2.TeamT:
+	case csraw.TeamT:
 		return "T"
-	case csraw2.TeamCT:
+	case csraw.TeamCT:
 		return "CT"
 	}
 	return ""

@@ -2,7 +2,7 @@
 
 // verify.go — run with: go run cmd/csraw2-probe/verify.go <file.csraw2.tar>
 //
-// Reads a .csraw2.tar back through csraw2.Read and prints summary stats
+// Reads a .csraw2.tar back through csraw.Read and prints summary stats
 // to confirm the on-disk format round-trips correctly.
 package main
 
@@ -10,7 +10,7 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/pable/go-cs-metrics/internal/csraw2"
+	"github.com/pable/csraw"
 )
 
 func main() {
@@ -24,7 +24,7 @@ func main() {
 		os.Exit(1)
 	}
 	defer f.Close()
-	m, err := csraw2.Read(f)
+	m, err := csraw.Read(f)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "read: %v\n", err)
 		os.Exit(1)

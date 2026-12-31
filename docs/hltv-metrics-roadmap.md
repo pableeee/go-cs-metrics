@@ -192,7 +192,7 @@ After the schema migration, **all existing rows have the three new columns =
 ./go-cs-metrics replay --dir <event>/ --force
 ```
 on every event directory. No `.dem` re-parse needed because Pass 14 only uses
-data already present in `csraw2.Match` (kills + damages).
+data already present in `csraw.Match` (kills + damages).
 
 ### Acceptance
 - `cmd/player --roles` now prints non-zero values for the three new metrics.
@@ -480,7 +480,7 @@ similar amount of explanatory power without the modelling overhead.
 
 Open work items to schedule when this becomes a priority:
 - Decide model class (linear / GBDT / neural).
-- Build a per-tick feature extractor from `csraw2.Match` (currently we only
+- Build a per-tick feature extractor from `csraw.Match` (currently we only
   emit kill / damage / flash / grenade events; we'd need alive-counts and
   equipment-deltas computed per state transition).
 - Calibrate against held-out demos; cross-check with HLTV's published round

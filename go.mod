@@ -8,10 +8,9 @@ require (
 	github.com/fatih/color v1.18.0
 	github.com/golang/geo v0.0.0-20230421003525-6adc56603217
 	github.com/google/cel-go v0.27.0
-	github.com/klauspost/compress v1.17.9
 	github.com/markus-wa/demoinfocs-golang/v5 v5.3.0
 	github.com/olekukonko/tablewriter v1.1.3
-	github.com/parquet-go/parquet-go v0.29.0
+	github.com/pable/csraw v0.0.0
 	github.com/spf13/cobra v1.10.2
 	modernc.org/sqlite v1.46.1
 )
@@ -38,6 +37,7 @@ require (
 	github.com/google/uuid v1.6.0 // indirect
 	github.com/gorilla/css v1.0.1 // indirect
 	github.com/inconshreveable/mousetrap v1.1.0 // indirect
+	github.com/klauspost/compress v1.17.9 // indirect
 	github.com/lucasb-eyer/go-colorful v1.2.0 // indirect
 	github.com/markus-wa/go-unassert v0.1.3 // indirect
 	github.com/markus-wa/gobitread v0.2.5-0.20241202000432-3c3e0bc797c6 // indirect
@@ -57,6 +57,7 @@ require (
 	github.com/olekukonko/ll v0.1.4-0.20260115111900-9e59c2286df0 // indirect
 	github.com/parquet-go/bitpack v1.0.0 // indirect
 	github.com/parquet-go/jsonlite v1.0.0 // indirect
+	github.com/parquet-go/parquet-go v0.29.0 // indirect
 	github.com/pierrec/lz4/v4 v4.1.21 // indirect
 	github.com/pkg/errors v0.9.1 // indirect
 	github.com/remyoudompheng/bigfft v0.0.0-20230129092748-24d4a6f8daec // indirect
@@ -83,3 +84,6 @@ require (
 	modernc.org/mathutil v1.7.1 // indirect
 	modernc.org/memory v1.11.0 // indirect
 )
+
+// The CSRaw format module has no remote: it is the checkout next to this one.
+replace github.com/pable/csraw => ../csraw

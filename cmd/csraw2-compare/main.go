@@ -1,5 +1,5 @@
 // csraw2-compare runs the aggregator twice on the same .dem — once via
-// the direct parser → RawMatch path, once via parserv2 → csraw2.Match →
+// the direct parser → RawMatch path, once via parserv2 → csraw.Match →
 // csraw2bridge → RawMatch — and reports any divergence in the produced
 // metrics. Used to validate that v2 + bridge produces identical output
 // to the v1 path, so we can swap them without losing fidelity.

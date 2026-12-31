@@ -12,7 +12,7 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/pable/go-cs-metrics/internal/csraw2"
+	"github.com/pable/csraw"
 	"github.com/pable/go-cs-metrics/internal/parserv2"
 )
 
@@ -30,7 +30,7 @@ var convertCmd = &cobra.Command{
 	Long: `Parse CS2 demo files and write them as .csraw2.tar files alongside the originals.
 
 The .csraw2.tar format is a tar archive of header.json + per-stream parquet
-files (see docs/csraw-v2-spec.md). It captures every gameplay-relevant field
+files (see docs/csraw-v2-spec.md in the csraw repository). It captures every gameplay-relevant field
 the parser sees, so re-aggregation never needs to re-read the .dem.
 
 After converting, the original .dem files may be deleted to reclaim disk space.
@@ -165,7 +165,7 @@ func runConvert(cmd *cobra.Command, args []string) error {
 			res.err = fmt.Errorf("create tmp: %w", err)
 			return res
 		}
-		if err := csraw2.Write(f, m); err != nil {
+		if err := csraw.Write(f, m); err != nil {
 			f.Close()
 			os.Remove(tmpPath)
 			res.err = fmt.Errorf("write archive: %w", err)

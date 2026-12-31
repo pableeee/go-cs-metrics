@@ -48,7 +48,8 @@ go-cs-metrics convert --dir ~/demos/pro/<event-slug>/ --tier pro
     │  single demoinfocs pass (parserv2) → .csraw2.tar alongside each .dem
     │  tar archive: header.json + per-stream parquet (kills, damages, weapon_fires,
     │  flashes, first_sights, grenades, bombs, item_pickups/drops, equip_changes,
-    │  chat_commands, player_samples, projectile_samples). See docs/csraw-v2-spec.md.
+    │  chat_commands, player_samples, projectile_samples). See docs/csraw-v2-spec.md
+    │  in the csraw repository, which owns the format.
     ▼
 [optional] rm ~/demos/pro/<event-slug>/*.dem   ← reclaim disk space
     │
@@ -331,7 +332,7 @@ metadata in the header. Schema 2.6.0 added the link from each grenade damage
 row to its throw (`damages.projectile_id`), the burned area of every
 molotov/incendiary, and populated the in-smoke / in-flames sample flags. All
 additive, older archives still load.
-Full schema: `docs/csraw-v2-spec.md`.
+Full schema: `docs/csraw-v2-spec.md` in the `csraw` repository.
 
 ### Key flags
 

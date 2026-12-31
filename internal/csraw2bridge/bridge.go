@@ -1,4 +1,4 @@
-// Package csraw2bridge converts a csraw2.Match (the v2 intermediate
+// Package csraw2bridge converts a csraw.Match (the v2 intermediate
 // format) into a model.RawMatch suitable for the existing aggregator.
 //
 // The bridge exists so v2 can ship without re-writing the 11-pass
@@ -13,14 +13,14 @@ import (
 	"strings"
 	"time"
 
-	"github.com/pable/go-cs-metrics/internal/csraw2"
+	"github.com/pable/csraw"
 	"github.com/pable/go-cs-metrics/internal/model"
 )
 
 // hasFinalScore reports whether the scoreboard after the last round is one a
 // match can end on: 13 with at least two rounds of lead in regulation (MR12),
 // or 16, 19, ... with a lead of two to four in MR3 overtime.
-func hasFinalScore(rounds []csraw2.Round) bool {
+func hasFinalScore(rounds []csraw.Round) bool {
 	if len(rounds) == 0 {
 		return false
 	}
@@ -34,11 +34,11 @@ func hasFinalScore(rounds []csraw2.Round) bool {
 
 // ToRawMatch converts m into a model.RawMatch. The returned value is
 // owned by the caller; m is not retained.
-func ToRawMatch(m *csraw2.Match) (*model.RawMatch, error) {
+func ToRawMatch(m *csraw.Match) (*model.RawMatch, error) {
 	if m == nil {
 		return nil, fmt.Errorf("csraw2bridge: nil match")
 	}
-	if m.Header.CSRawVersion != csraw2.Version {
+	if m.Header.CSRawVersion != csraw.Version {
 		return nil, fmt.Errorf("csraw2bridge: unsupported csraw_version %d", m.Header.CSRawVersion)
 	}
 
@@ -377,7 +377,7 @@ type roundSlot struct {
 	slot  uint8
 }
 
-func buildSlotIDs(players []csraw2.Player) (map[uint8]uint64, error) {
+func buildSlotIDs(players []csraw.Player) (map[uint8]uint64, error) {
 	out := map[uint8]uint64{}
 	for _, p := range players {
 		id, err := strconv.ParseUint(p.SteamID, 10, 64)
@@ -389,7 +389,7 @@ func buildSlotIDs(players []csraw2.Player) (map[uint8]uint64, error) {
 	return out, nil
 }
 
-func buildStartingTeams(players []csraw2.Player) map[uint8]model.Team {
+func buildStartingTeams(players []csraw.Player) map[uint8]model.Team {
 	out := map[uint8]model.Team{}
 	for _, p := range players {
 		out[p.Slot] = teamFromLabel(p.StartingTeam)
@@ -400,7 +400,7 @@ func buildStartingTeams(players []csraw2.Player) map[uint8]model.Team {
 // buildRoundTeams scans player_samples to find each (round, slot)'s most
 // recent team value. Teams flip at halftime; this captures the actual
 // post-flip team for any sample-emitting round without needing a heuristic.
-func buildRoundTeams(m *csraw2.Match) map[int]map[uint8]model.Team {
+func buildRoundTeams(m *csraw.Match) map[int]map[uint8]model.Team {
 	out := map[int]map[uint8]model.Team{}
 	for _, s := range m.PlayerSamples {
 		round := int(s.Round)
@@ -415,8 +415,8 @@ func buildRoundTeams(m *csraw2.Match) map[int]map[uint8]model.Team {
 }
 
 // indexLastSamples returns the highest-tick PlayerSample per (round,slot).
-func indexLastSamples(samples []csraw2.PlayerSample) map[roundSlot]csraw2.PlayerSample {
-	out := map[roundSlot]csraw2.PlayerSample{}
+func indexLastSamples(samples []csraw.PlayerSample) map[roundSlot]csraw.PlayerSample {
+	out := map[roundSlot]csraw.PlayerSample{}
 	for _, s := range samples {
 		k := roundSlot{round: int(s.Round), slot: s.PlayerSlot}
 		if cur, ok := out[k]; !ok || s.Tick > cur.Tick {
@@ -429,9 +429,9 @@ func indexLastSamples(samples []csraw2.PlayerSample) map[roundSlot]csraw2.Player
 // indexFreezeEndSamples returns the first PlayerSample at-or-after each
 // round's freeze_end_tick per (round, slot). That's the canonical "freeze
 // end" equipment-value snapshot the aggregator uses.
-func indexFreezeEndSamples(m *csraw2.Match) map[roundSlot]csraw2.PlayerSample {
+func indexFreezeEndSamples(m *csraw.Match) map[roundSlot]csraw.PlayerSample {
 	type bestEntry struct {
-		s    csraw2.PlayerSample
+		s    csraw.PlayerSample
 		diff int32
 	}
 	freezeEnds := map[int]int32{}
@@ -450,7 +450,7 @@ func indexFreezeEndSamples(m *csraw2.Match) map[roundSlot]csraw2.PlayerSample {
 			best[k] = bestEntry{s: s, diff: diff}
 		}
 	}
-	out := map[roundSlot]csraw2.PlayerSample{}
+	out := map[roundSlot]csraw.PlayerSample{}
 	for k, v := range best {
 		out[k] = v.s
 	}
@@ -459,11 +459,11 @@ func indexFreezeEndSamples(m *csraw2.Match) map[roundSlot]csraw2.PlayerSample {
 
 func teamFromSample(t uint8) model.Team {
 	switch t {
-	case csraw2.TeamT:
+	case csraw.TeamT:
 		return model.TeamT
-	case csraw2.TeamCT:
+	case csraw.TeamCT:
 		return model.TeamCT
-	case csraw2.TeamSpectators:
+	case csraw.TeamSpectators:
 		return model.TeamSpectators
 	}
 	return model.TeamUnknown
@@ -511,23 +511,23 @@ func yaw0to360F32(f float32) float64 {
 
 func hitGroupName(hg uint8) string {
 	switch hg {
-	case csraw2.HitGroupHead:
+	case csraw.HitGroupHead:
 		return "head"
-	case csraw2.HitGroupChest:
+	case csraw.HitGroupChest:
 		return "chest"
-	case csraw2.HitGroupStomach:
+	case csraw.HitGroupStomach:
 		return "stomach"
-	case csraw2.HitGroupLeftArm:
+	case csraw.HitGroupLeftArm:
 		return "left_arm"
-	case csraw2.HitGroupRightArm:
+	case csraw.HitGroupRightArm:
 		return "right_arm"
-	case csraw2.HitGroupLeftLeg:
+	case csraw.HitGroupLeftLeg:
 		return "left_leg"
-	case csraw2.HitGroupRightLeg:
+	case csraw.HitGroupRightLeg:
 		return "right_leg"
-	case csraw2.HitGroupNeck:
+	case csraw.HitGroupNeck:
 		return "neck"
-	case csraw2.HitGroupGear:
+	case csraw.HitGroupGear:
 		return "gear"
 	}
 	return "other"
@@ -535,27 +535,27 @@ func hitGroupName(hg uint8) string {
 
 func grenadeTypeName(g uint8) string {
 	switch g {
-	case csraw2.GrenadeSmoke:
+	case csraw.GrenadeSmoke:
 		return "smoke"
-	case csraw2.GrenadeFlash:
+	case csraw.GrenadeFlash:
 		return "flash"
-	case csraw2.GrenadeHE:
+	case csraw.GrenadeHE:
 		return "he"
-	case csraw2.GrenadeMolotov:
+	case csraw.GrenadeMolotov:
 		return "molotov"
-	case csraw2.GrenadeDecoy:
+	case csraw.GrenadeDecoy:
 		return "decoy"
 	}
 	return ""
 }
 
-func findDetonation(detos []csraw2.GrenadeDetonate, pid uint32) (csraw2.GrenadeDetonate, bool) {
+func findDetonation(detos []csraw.GrenadeDetonate, pid uint32) (csraw.GrenadeDetonate, bool) {
 	for _, d := range detos {
 		if d.ProjectileID == pid {
 			return d, true
 		}
 	}
-	return csraw2.GrenadeDetonate{}, false
+	return csraw.GrenadeDetonate{}, false
 }
 
 func stripPrefix(s, prefix string) string {

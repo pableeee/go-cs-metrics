@@ -26,12 +26,12 @@ go vet ./...
 The processing pipeline has five stages:
 
 1. **Ingestion** — Accept a `.dem` (or pre-converted `.csraw2.tar`), compute the SHA-256 hash, and dedup against the DB.
-2. **Parsing** — `internal/parserv2` walks the `.dem` and produces a `*csraw2.Match` (events + per-tick player samples). The reader in `internal/csraw2` produces the same value from a `.csraw2.tar` archive without demoinfocs.
-3. **Bridging** — `internal/csraw2bridge.ToRawMatch(m)` adapts `csraw2.Match` to the legacy `*model.RawMatch` the aggregator expects. (The bridge will disappear once the aggregator is rewritten against csraw2 directly.)
+2. **Parsing** — `internal/parserv2` walks the `.dem` and produces a `*csraw.Match` (events + per-tick player samples). The reader of the `csraw` module (`github.com/pable/csraw`, the sibling repository `../csraw`, which owns the format) produces the same value from a `.csraw2.tar` archive without demoinfocs.
+3. **Bridging** — `internal/csraw2bridge.ToRawMatch(m)` adapts `csraw.Match` to the legacy `*model.RawMatch` the aggregator expects. (The bridge will disappear once the aggregator is rewritten against csraw directly.)
 4. **Aggregation** — 19-pass algorithm producing `[]PlayerMatchStats`, `[]PlayerRoundStats`, `[]PlayerWeaponStats`, `[]PlayerDuelSegment`, `[]PlayerDeathEvent`, `[]FlashEvent`.
 5. **Presentation** — CLI output via `tablewriter`; storage is SQLite.
 
-Storage: **SQLite** via `modernc.org/sqlite` (pure Go, no CGo). Default DB: `~/.csmetrics/metrics.db`. Intermediate-format spec: `docs/csraw-v2-spec.md`.
+Storage: **SQLite** via `modernc.org/sqlite` (pure Go, no CGo). Default DB: `~/.csmetrics/metrics.db`. Intermediate-format spec: `docs/csraw-v2-spec.md` in the `csraw` repository (`../csraw/docs/csraw-v2-spec.md`); format changes are made there, then filled in here by `internal/parserv2`.
 
 ## CLI Commands
 
@@ -97,7 +97,7 @@ bucket boundaries; everything else is `int16`-quantised.
 
 Converted files live in `~/demos/converted-pro/<event>/` (same structure as
 `~/demos/pro/`). Schema and per-stream layout are documented in
-`docs/csraw-v2-spec.md`.
+`docs/csraw-v2-spec.md` in the `csraw` repository.
 
 The `parse` command accepts `.csraw2.tar` directly (single file or `--dir`),
 making it a drop-in for `.dem` in all workflows.
@@ -172,7 +172,7 @@ Some demos (~577 MB) allocate far more than their file size suggests — likely 
 `parse --dir` does a cheap existence check before the expensive full parse:
 
 - `.dem` inputs — SHA-256 of the first 64 KB (`parser.QuickHash`).
-- `.csraw2.tar` inputs — read just `header.json` via `csraw2.ReadHeader` and use its embedded `quick_hash`.
+- `.csraw2.tar` inputs — read just `header.json` via `csraw.ReadHeader` and use its embedded `quick_hash`.
 
 Either way the check costs milliseconds, so re-running `parse --dir` after an interrupted batch is essentially free for already-ingested demos.
 

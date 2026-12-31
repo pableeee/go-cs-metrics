@@ -1,5 +1,5 @@
 // csraw2-probe is a one-shot tool that converts a single .dem to a
-// .csraw2.tar via parserv2 + csraw2.Write, then prints per-stream sizes
+// .csraw2.tar via parserv2 + csraw.Write, then prints per-stream sizes
 // and basic shape stats. Used to validate v2 size estimates against real
 // data before any CLI integration.
 //
@@ -20,7 +20,7 @@ import (
 	"sort"
 	"time"
 
-	"github.com/pable/go-cs-metrics/internal/csraw2"
+	"github.com/pable/csraw"
 	"github.com/pable/go-cs-metrics/internal/parserv2"
 )
 
@@ -94,7 +94,7 @@ func main() {
 	// before persisting to disk.
 	t1 := time.Now()
 	var buf bytes.Buffer
-	if err := csraw2.Write(&buf, m); err != nil {
+	if err := csraw.Write(&buf, m); err != nil {
 		fmt.Fprintf(os.Stderr, "write: %v\n", err)
 		os.Exit(1)
 	}

@@ -15,7 +15,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/pable/go-cs-metrics/internal/aggregator"
-	"github.com/pable/go-cs-metrics/internal/csraw2"
+	"github.com/pable/csraw"
 	"github.com/pable/go-cs-metrics/internal/csraw2bridge"
 	"github.com/pable/go-cs-metrics/internal/model"
 	"github.com/pable/go-cs-metrics/internal/parser"
@@ -136,14 +136,14 @@ func isCSRaw2(path string) bool {
 // for the aggregator. It also returns the unprefixed quick hash from the
 // header so callers can pass it to the DB.
 func loadAndBridge(path, matchType, tier string) (raw *model.RawMatch, quickHash string, err error) {
-	var m *csraw2.Match
+	var m *csraw.Match
 	if isCSRaw2(path) {
 		f, openErr := os.Open(path)
 		if openErr != nil {
 			return nil, "", fmt.Errorf("open archive: %w", openErr)
 		}
 		defer f.Close()
-		m, err = csraw2.Read(f)
+		m, err = csraw.Read(f)
 		if err != nil {
 			return nil, "", fmt.Errorf("read archive: %w", err)
 		}
@@ -170,7 +170,7 @@ func quickHashFromArchive(path string) (string, error) {
 		return "", err
 	}
 	defer f.Close()
-	h, err := csraw2.ReadHeader(f)
+	h, err := csraw.ReadHeader(f)
 	if err != nil {
 		return "", err
 	}

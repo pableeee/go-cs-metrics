@@ -10,14 +10,14 @@ import (
 	"github.com/markus-wa/demoinfocs-golang/v5/pkg/demoinfocs/events"
 	st "github.com/markus-wa/demoinfocs-golang/v5/pkg/demoinfocs/sendtables"
 
-	"github.com/pable/go-cs-metrics/internal/csraw2"
+	"github.com/pable/csraw"
 )
 
 // Utility tracking (schema 2.6.0): which smokes and flames exist right now,
 // which thrown grenade each damage row came from, and where each
 // molotov/incendiary burned. The geometry constants were calibrated against
-// engine-side data; docs/csraw-v2-spec.md ("Smoke and fire geometry") has
-// the measurements.
+// engine-side data; docs/csraw-v2-spec.md of the csraw module ("Smoke and
+// fire geometry") has the measurements.
 
 const (
 	// A smoke is modelled as a sphere around a point slightly above the
@@ -174,7 +174,7 @@ func eyePosition(p *common.Player) r3.Vector {
 // noteFireDestroy remembers a destroyed molotov projectile so the inferno
 // starting on the same tick can be tied to its throw.
 func (s *state) noteFireDestroy(tick int, ap *activeProjectile) {
-	if ap == nil || ap.grenadeType != csraw2.GrenadeMolotov {
+	if ap == nil || ap.grenadeType != csraw.GrenadeMolotov {
 		return
 	}
 	pos, _ := entityPosition(ap.entity)
@@ -198,7 +198,7 @@ func (s *state) onInfernoStart(p demoinfocs.Parser, e events.InfernoStart) {
 	}
 	infType, _ := entityInt(ent, "m_nInfernoType")
 	x, y, z := vec3I16(pos)
-	s.match.Infernos = append(s.match.Infernos, csraw2.Inferno{
+	s.match.Infernos = append(s.match.Infernos, csraw.Inferno{
 		Tick:         int32(tick),
 		Round:        int16(s.roundNumber),
 		InfernoID:    s.nextInfernoID,
@@ -267,7 +267,7 @@ func (s *state) updateInfernos(tick int) {
 				inf.flames[i] = &flame{pos: pos, row: len(s.match.InfernoFires), burning: true, last: tick}
 				row := &s.match.Infernos[inf.row]
 				row.FireCount = clampUint8(int(row.FireCount) + 1)
-				s.match.InfernoFires = append(s.match.InfernoFires, csraw2.InfernoFire{
+				s.match.InfernoFires = append(s.match.InfernoFires, csraw.InfernoFire{
 					Tick: int32(tick), Round: row.Round, InfernoID: row.InfernoID,
 					EndTick: int32(tick), PosX: x, PosY: y, PosZ: z,
 				})
@@ -364,7 +364,7 @@ func (s *state) resolveDamageLinks(tick int) {
 					cands = append(cands, linkCandidate{inf.projectileID, dist})
 				}
 			}
-		case pl.grenadeType == csraw2.GrenadeHE:
+		case pl.grenadeType == csraw.GrenadeHE:
 			for _, b := range s.heBlasts {
 				if mine(b.ownerSlot) {
 					cands = append(cands, linkCandidate{b.projectileID, b.pos.Sub(victim).Norm()})
@@ -395,7 +395,7 @@ func (s *state) resolveDamageLinks(tick int) {
 // other candidate lies within rival of the victim.
 func pickLink(cands []linkCandidate, rival float64) (uint32, uint8) {
 	if len(cands) == 0 {
-		return 0, csraw2.ProjectileLinkNone
+		return 0, csraw.ProjectileLinkNone
 	}
 	best := 0
 	for i, c := range cands {
@@ -404,10 +404,10 @@ func pickLink(cands []linkCandidate, rival float64) (uint32, uint8) {
 			best = i
 		}
 	}
-	link := csraw2.ProjectileLinkUnique
+	link := csraw.ProjectileLinkUnique
 	for i, c := range cands {
 		if i != best && c.dist <= rival {
-			link = csraw2.ProjectileLinkAmbiguous
+			link = csraw.ProjectileLinkAmbiguous
 		}
 	}
 	return cands[best].projectileID, link
