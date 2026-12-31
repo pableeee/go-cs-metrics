@@ -183,3 +183,19 @@ func TestAcceptTruncated(t *testing.T) {
 		}
 	}
 }
+
+func TestAroundHit(t *testing.T) {
+	cases := []struct {
+		left, taken int
+		pre, post   uint8
+	}{
+		{99, 1, 100, 99},
+		{0, 20, 20, 0},  // killed: only the health that was left is taken
+		{85, 0, 85, 85}, // armor not hit
+	}
+	for _, c := range cases {
+		if pre, post := aroundHit(c.left, c.taken); pre != c.pre || post != c.post {
+			t.Errorf("aroundHit(%d, %d) = %d, %d, want %d, %d", c.left, c.taken, pre, post, c.pre, c.post)
+		}
+	}
+}

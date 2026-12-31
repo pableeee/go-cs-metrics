@@ -140,6 +140,11 @@ bottleneck:
   projectile samples, inventory snapshots, and molotov/incendiary fires with
   their individual flames)
 
+The `pre_damage_*` / `post_damage_*` columns of `damages` are taken from the
+`player_hurt` event, not from the player entity, which usually still holds the values
+from before the hit. Archives older than schema 2.8.0 have both columns too high; the
+aggregator only uses `pre − post`, which is the same in all of them.
+
 Forward-compatible: adding a new column is a minor bump and old readers keep working. The reader/writer are `archive/tar` + `parquet-go/parquet-go` — pure Go, no CGo.
 
 ### Accuracy
