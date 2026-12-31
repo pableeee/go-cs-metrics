@@ -28,7 +28,7 @@ import (
 	"github.com/markus-wa/demoinfocs-golang/v5/pkg/demoinfocs/events"
 	"github.com/markus-wa/demoinfocs-golang/v5/pkg/demoinfocs/msg"
 
-	"github.com/pable/csraw"
+	"github.com/pableeee/csraw"
 )
 
 // Source 2 eye/head offsets (Hammer units) — PositionEyes() panics on

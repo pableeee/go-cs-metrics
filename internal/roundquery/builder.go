@@ -4,7 +4,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/pable/csraw"
+	"github.com/pableeee/csraw"
 )
 
 // BuildRecords converts a csraw.Match into a slice of RoundRecords, one

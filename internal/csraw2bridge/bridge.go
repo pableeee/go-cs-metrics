@@ -13,7 +13,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/pable/csraw"
+	"github.com/pableeee/csraw"
 	"github.com/pable/go-cs-metrics/internal/model"
 )
 

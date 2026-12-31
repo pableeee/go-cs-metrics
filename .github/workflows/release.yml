@@ -9,25 +9,13 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
-    defaults:
-      run:
-        working-directory: go-cs-metrics
 
     steps:
       - uses: actions/checkout@v4
-        with:
-          path: go-cs-metrics
-
-      # go.mod replaces the csraw module with a checkout next to this repository.
-      - uses: actions/checkout@v4
-        with:
-          repository: ${{ github.repository_owner }}/csraw
-          path: csraw
 
       - uses: actions/setup-go@v5
         with:
           go-version: '1.24'
-          cache-dependency-path: go-cs-metrics/go.sum
 
       - name: Compute version tag
         id: version

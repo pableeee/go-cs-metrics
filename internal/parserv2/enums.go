@@ -4,7 +4,7 @@ import (
 	common "github.com/markus-wa/demoinfocs-golang/v5/pkg/demoinfocs/common"
 	"github.com/markus-wa/demoinfocs-golang/v5/pkg/demoinfocs/events"
 
-	"github.com/pable/csraw"
+	"github.com/pableeee/csraw"
 )
 
 // grenadeTypeFromEquipment maps a demoinfocs EquipmentType to the v2

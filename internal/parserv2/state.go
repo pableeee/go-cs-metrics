@@ -6,7 +6,7 @@ import (
 	common "github.com/markus-wa/demoinfocs-golang/v5/pkg/demoinfocs/common"
 	st "github.com/markus-wa/demoinfocs-golang/v5/pkg/demoinfocs/sendtables"
 
-	"github.com/pable/csraw"
+	"github.com/pableeee/csraw"
 )
 
 // firstSightPairKey deduplicates (observer, enemy) pairs within a round

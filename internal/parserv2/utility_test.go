@@ -7,7 +7,7 @@ import (
 	common "github.com/markus-wa/demoinfocs-golang/v5/pkg/demoinfocs/common"
 	st "github.com/markus-wa/demoinfocs-golang/v5/pkg/demoinfocs/sendtables"
 
-	"github.com/pable/csraw"
+	"github.com/pableeee/csraw"
 )
 
 // fakeEntity serves PropertyValue from a map; every other method of the

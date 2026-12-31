@@ -4,7 +4,7 @@ import (
 	"sort"
 	"strconv"
 
-	"github.com/pable/csraw"
+	"github.com/pableeee/csraw"
 )
 
 // buildViewerData composes the per-round payload that powers the 2D HTML

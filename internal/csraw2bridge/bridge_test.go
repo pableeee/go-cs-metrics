@@ -4,8 +4,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/pable/csraw"
 	"github.com/pable/go-cs-metrics/internal/model"
+	"github.com/pableeee/csraw"
 )
 
 func TestToRawMatch_HappyPath(t *testing.T) {

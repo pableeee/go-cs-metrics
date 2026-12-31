@@ -2,7 +2,7 @@
 // evaluation for the `query` command.
 package roundquery
 
-import "github.com/pable/csraw"
+import "github.com/pableeee/csraw"
 
 // QueryPlayer is the slim per-player identity exposed to the HTML viewer.
 type QueryPlayer struct {
