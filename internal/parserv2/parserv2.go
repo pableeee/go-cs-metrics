@@ -447,6 +447,13 @@ func (s *state) onKill(p demoinfocs.Parser, e events.Kill) {
 	s.snapshotInventory(e.Victim, victimSlot, csraw.InventoryDeath, tick)
 }
 
+// aroundHit returns the health or armor of a player right before and right after a
+// hit. left is what the player_hurt event says is left. The player entity cannot be
+// used for it: it usually still holds the value from before the hit when the event fires.
+func aroundHit(left, taken int) (pre, post uint8) {
+	return clampUint8Int(left + taken), clampUint8Int(left)
+}
+
 func (s *state) onPlayerHurt(p demoinfocs.Parser, e events.PlayerHurt) {
 	if s.roundNumber == 0 || e.Player == nil {
 		return
@@ -459,10 +466,8 @@ func (s *state) onPlayerHurt(p demoinfocs.Parser, e events.PlayerHurt) {
 	if e.Weapon != nil {
 		weaponType = e.Weapon.Type
 	}
-	postHP := clampUint8Int(e.Player.Health())
-	postArmor := clampUint8Int(e.Player.Armor())
-	preHP := clampUint8Int(e.Player.Health() + e.HealthDamageTaken)
-	preArmor := clampUint8Int(e.Player.Armor() + e.ArmorDamageTaken)
+	preHP, postHP := aroundHit(e.Health, e.HealthDamageTaken)
+	preArmor, postArmor := aroundHit(e.Armor, e.ArmorDamageTaken)
 
 	row := csraw.Damage{
 		Tick:            int32(p.GameState().IngameTick()),
