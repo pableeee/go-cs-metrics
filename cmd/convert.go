@@ -79,6 +79,7 @@ func runConvert(cmd *cobra.Command, args []string) error {
 			paths = append(paths, filepath.Join(convertDir, e.Name()))
 		}
 	}
+	paths = dropGenerated(os.Stderr, paths)
 	if len(paths) == 0 {
 		return fmt.Errorf("no .dem files found in %s", convertDir)
 	}
