@@ -7,10 +7,10 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/pable/csraw"
 	"github.com/pable/go-cs-metrics/internal/model"
 	"github.com/pable/go-cs-metrics/internal/parser"
 	"github.com/pable/go-cs-metrics/internal/storage"
+	"github.com/pableeee/csraw"
 )
 
 // infoCmd prints basic info about a demo file and whether it is stored in the DB.

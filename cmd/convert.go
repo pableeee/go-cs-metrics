@@ -12,8 +12,8 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/pable/csraw"
 	"github.com/pable/go-cs-metrics/internal/parserv2"
+	"github.com/pableeee/csraw"
 )
 
 var (

@@ -20,8 +20,8 @@ import (
 	"sort"
 	"time"
 
-	"github.com/pable/csraw"
 	"github.com/pable/go-cs-metrics/internal/parserv2"
+	"github.com/pableeee/csraw"
 )
 
 func main() {

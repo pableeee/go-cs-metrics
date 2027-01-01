@@ -10,7 +10,7 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/pable/csraw"
+	"github.com/pableeee/csraw"
 )
 
 func main() {

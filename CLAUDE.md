@@ -26,12 +26,12 @@ go vet ./...
 The processing pipeline has five stages:
 
 1. **Ingestion** — Accept a `.dem` (or pre-converted `.csraw2.tar`), compute the SHA-256 hash, and dedup against the DB.
-2. **Parsing** — `internal/parserv2` walks the `.dem` and produces a `*csraw.Match` (events + per-tick player samples). The reader of the `csraw` module (`github.com/pable/csraw`, the sibling repository `../csraw`, which owns the format) produces the same value from a `.csraw2.tar` archive without demoinfocs.
+2. **Parsing** — `internal/parserv2` walks the `.dem` and produces a `*csraw.Match` (events + per-tick player samples). The reader of the `csraw` module (`github.com/pableeee/csraw`, a repository of its own that owns the format; `go.mod` names the version used) produces the same value from a `.csraw2.tar` archive without demoinfocs.
 3. **Bridging** — `internal/csraw2bridge.ToRawMatch(m)` adapts `csraw.Match` to the legacy `*model.RawMatch` the aggregator expects. (The bridge will disappear once the aggregator is rewritten against csraw directly.)
 4. **Aggregation** — 19-pass algorithm producing `[]PlayerMatchStats`, `[]PlayerRoundStats`, `[]PlayerWeaponStats`, `[]PlayerDuelSegment`, `[]PlayerDeathEvent`, `[]FlashEvent`.
 5. **Presentation** — CLI output via `tablewriter`; storage is SQLite.
 
-Storage: **SQLite** via `modernc.org/sqlite` (pure Go, no CGo). Default DB: `~/.csmetrics/metrics.db`. Intermediate-format spec: `docs/csraw-v2-spec.md` in the `csraw` repository (`../csraw/docs/csraw-v2-spec.md`); format changes are made there, then filled in here by `internal/parserv2`.
+Storage: **SQLite** via `modernc.org/sqlite` (pure Go, no CGo). Default DB: `~/.csmetrics/metrics.db`. Intermediate-format spec: `docs/csraw-v2-spec.md` in the [`csraw`](https://github.com/pableeee/csraw) repository. Format changes are made and tagged there; then `go get` the new version here and fill the new fields in `internal/parserv2`. To try an untagged change, use a `go.work` file that is not committed (`go work init . ../csraw`).
 
 ## CLI Commands
 

@@ -15,7 +15,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/pable/go-cs-metrics/internal/aggregator"
-	"github.com/pable/csraw"
+	"github.com/pableeee/csraw"
 	"github.com/pable/go-cs-metrics/internal/csraw2bridge"
 	"github.com/pable/go-cs-metrics/internal/model"
 	"github.com/pable/go-cs-metrics/internal/parser"

@@ -78,11 +78,8 @@ A command-line tool for parsing Counter-Strike 2 match demos (`.dem`) and comput
 ## Installation
 
 ```sh
-# Clone the repo, and next to it the CSRaw format module (types, reader and
-# writer of .csraw2.tar). go.mod points at that checkout
-# (replace github.com/pable/csraw => ../csraw), so it must be at ../csraw.
+# Clone the repo
 git clone https://github.com/pableeee/go-cs-metrics
-git clone https://github.com/pableeee/csraw
 cd go-cs-metrics
 
 # Build binary into repo root

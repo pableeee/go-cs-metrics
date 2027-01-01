@@ -10,7 +10,7 @@ import (
 	"github.com/markus-wa/demoinfocs-golang/v5/pkg/demoinfocs/events"
 	st "github.com/markus-wa/demoinfocs-golang/v5/pkg/demoinfocs/sendtables"
 
-	"github.com/pable/csraw"
+	"github.com/pableeee/csraw"
 )
 
 // Utility tracking (schema 2.6.0): which smokes and flames exist right now,
