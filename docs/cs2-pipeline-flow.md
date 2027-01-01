@@ -16,9 +16,10 @@ Every input, output, file format, flag, and caveat is documented here.
 7. [Step 3b — DB Replay (go-cs-metrics replay)](#step-3b--db-replay)
 8. [Step 4 — Team Export (go-cs-metrics export)](#step-4--team-export)
 9. [Step 5 — Match Simulation (simbo3 run)](#step-5--match-simulation)
-10. [JSON Schemas](#json-schemas)
-11. [Shared State](#shared-state)
-12. [Caveats](#caveats)
+10. [Side Step — Hydrate a Match (go-cs-metrics hydrate)](#side-step--hydrate-a-match)
+11. [JSON Schemas](#json-schemas)
+12. [Shared State](#shared-state)
+13. [Caveats](#caveats)
 
 ---
 
@@ -548,6 +549,64 @@ manual map list (per-slot map + side selects).
 | `--teams-dir` | `.` | Directory scanned for team JSON files |
 | `--teamA` / `--teamB` | — | Team JSONs to preload (optional) |
 | `--config` | defaults | Coefficient override file, same format as `run` |
+
+---
+
+## Side Step — Hydrate a Match
+
+**Binary:** `go-cs-metrics`, which runs the separate program `hydrator`
+**Command:** `go-cs-metrics hydrate <recording.dem | archive.csraw2.tar> [--recording <recording.dem>] (--out <file> | --install | --check)`
+
+Turns one match back into a demo file the game client plays. It is not a step of the
+forecast pipeline: nothing downstream reads its output, and a generated demo must
+never be given to `parse`, `convert` or `replay`. It is not a recording.
+
+`go-cs-metrics` holds none of the hydration. The command builds the arguments of
+`hydrator match -json`, runs that program, and prints the JSON object it answers as
+text. The program is found through `$CS2_HYDRATOR` (its path), else as `hydrator` on
+`$PATH`.
+
+### Inputs
+
+| Source | Description |
+|--------|-------------|
+| `<archive>.csraw2.tar` | The match as written by `convert`. Enough by itself from the second hydration of a match on |
+| `<recording>.dem` | The recording. Needed the first time: the hydrator cuts its start from it and keeps that. Given alone, the hydrator runs `convert` on it first |
+| the hydrator's own data | Build kits, map data of the installed game, kept starts of recordings. None of it is read or written by go-cs-metrics |
+
+### Outputs
+
+| Output | Description |
+|--------|-------------|
+| `--out <file>` | The demo, written to that file |
+| `--install` | The demo in the `replays` folder of the installed game, named `hydrated_<map>_<date>_<8 hex digits>.dem`, and the console line that plays it |
+| `--check` | No demo: only whether this match can be hydrated, and if not, why in one line |
+
+Exit status 0 when the demo was written (or was already there, or with `--check`
+can be written), 1 otherwise.
+
+### Key flags
+
+| Flag | Default | Description |
+|------|---------|-------------|
+| `--recording` | none | The `.dem` of the match, next to an archive |
+| `--out` | none | Demo file to write |
+| `--install` | false | Put the demo into the replays folder of the installed game |
+| `--check` | false | Only say whether the match can be hydrated |
+| `--force` | false | Do not use what an earlier run left: an existing `--out` file, a demo already in the replays folder, an earlier answer of `--check` |
+| `--verbose` | false | Show what the hydrator prints while it works |
+
+### Interface to the hydrator
+
+| Passed | As |
+|--------|----|
+| positional `.csraw2.tar` | `-archive` |
+| positional `.dem`, or `--recording` | `-recording` |
+| `--out`, `--install`, `--check`, `--force` | `-out`, `-install`, `-check`, `-force` |
+
+Keys read from the answer: `ok`, `reason`, `check`, `output`, `reused`, `console`,
+`console_note`, `map`, `date`, `patch`, `kit`, `route`, `notes`. Other keys are ignored.
+A change of those flags or keys in the hydrator breaks this command.
 
 ---
 
