@@ -26,6 +26,7 @@ A command-line tool for parsing Counter-Strike 2 match demos (`.dem`) and comput
   - [analyze](#analyze)
   - [export](#export)
   - [summary](#summary)
+  - [hydrate](#hydrate)
 - [Integration with simbo3](#integration-with-simbo3)
 - [Metric Definitions](#metric-definitions)
   - [General](#general)
@@ -932,6 +933,51 @@ No flags. Output sections:
  PlayerOne  | 76561198XXXXXXXXX   |      12 |    1.35 |    82.1 |       72%
  ...
 ```
+
+---
+
+### hydrate
+
+Write a demo file the game client plays from one match ("hydration"). The command does none of the work itself: it runs the separate program `hydrator` (`hydrator match -json`) and prints its answer. The program is found through `$CS2_HYDRATOR` (its path), else on `$PATH`.
+
+```
+./go-cs-metrics hydrate <recording.dem | archive.csraw2.tar> [--recording <recording.dem>] (--out <file> | --install | --check)
+```
+
+The first hydration of a match needs its recording: give the `.dem`, or name it with `--recording` next to the archive. Later runs work from the archive alone. The archive alone is also enough when the hydrator can borrow the start of another match of the same map that it hydrated before.
+
+| Flag | Default | Description |
+|------|---------|-------------|
+| `--recording` | *(none)* | The `.dem` of the match, next to an archive |
+| `--out` | *(none)* | Write the demo to this file |
+| `--install` | `false` | Put the demo into the replays folder of the installed game, under a name no recording has, and print the console line that plays it |
+| `--check` | `false` | Only say whether the match can be hydrated; writes no demo |
+| `--force` | `false` | Do not use what an earlier run left (an existing `--out` file, a demo already in the replays folder, an earlier answer of `--check`) |
+| `--verbose` | `false` | Show what the hydrator prints while it works |
+
+**Example:**
+
+```sh
+./go-cs-metrics hydrate ~/demos/match.csraw2.tar --recording ~/demos/match.dem --install
+```
+
+```
+Match:   de_mirage  2025-01-02
+Build:   patch 14202, route ag2, build kit of patch 14202
+Start:   the match's own
+Players: not animated (they slide along their paths)
+Demo:    .../game/csgo/replays/hydrated_de_mirage_20250102_0a1b2c3d.dem
+
+In the game's console:
+  playdemo replays/hydrated_de_mirage_20250102_0a1b2c3d
+  (first person needs cl_demo_predict 0: a generated demo has no player input records)
+```
+
+`Start` says whose first second the demo has: the match's own, or one borrowed from another match of the same map, in which case the players wear and carry what that match's players did. `Players` says whether their bodies are animated; that depends on the game build the start was recorded with, so a borrowed start of an older build gives an animated demo of a newer match.
+
+A match whose game build the hydrator does not support yet ends with `Error: this match cannot be hydrated: <reason>` and exit status 1.
+
+> A generated demo is not a recording. Never pass one to `parse`, `convert` or `replay`. They refuse files named `hydrated_*` or `hydrate_*`: `parse` stops when one is given by name, and with `--dir` all three skip them and say so.
 
 ---
 

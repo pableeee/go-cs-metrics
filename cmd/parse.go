@@ -224,6 +224,11 @@ func runDemoWorker(jobs <-chan parseJob, results chan<- parseResult, mt, tier st
 func runParse(cmd *cobra.Command, args []string) error {
 	// Collect demo paths from positional args and --dir.
 	paths := append([]string(nil), args...)
+	for _, p := range paths {
+		if isGeneratedDemo(p) {
+			return fmt.Errorf("%s is a demo written by the hydrator, not a recording: it is never stored", filepath.Base(p))
+		}
+	}
 	if parseDir != "" {
 		entries, err := os.ReadDir(parseDir)
 		if err != nil {
@@ -239,6 +244,7 @@ func runParse(cmd *cobra.Command, args []string) error {
 			}
 		}
 	}
+	paths = dropGenerated(os.Stderr, paths)
 	if len(paths) == 0 {
 		return fmt.Errorf("no demo files specified; provide file args or --dir")
 	}
