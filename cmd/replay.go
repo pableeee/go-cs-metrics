@@ -84,6 +84,7 @@ func runReplay(cmd *cobra.Command, args []string) error {
 			paths = append(paths, filepath.Join(replayDir, e.Name()))
 		}
 	}
+	paths = dropGenerated(os.Stderr, paths)
 	if len(paths) == 0 {
 		return fmt.Errorf("no .csraw2.tar files found in %s", replayDir)
 	}

@@ -559,7 +559,7 @@ manual map list (per-slot map + side selects).
 
 Turns one match back into a demo file the game client plays. It is not a step of the
 forecast pipeline: nothing downstream reads its output, and a generated demo must
-never be given to `parse`, `convert` or `replay`. It is not a recording.
+never be given to `parse`, `convert` or `replay`. It is not a recording. They refuse files named `hydrated_*` or `hydrate_*`: `parse` stops when one is given by name, and with `--dir` all three skip them and say so.
 
 `go-cs-metrics` holds none of the hydration. The command builds the arguments of
 `hydrator match -json`, runs that program, and prints the JSON object it answers as

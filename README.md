@@ -977,7 +977,7 @@ In the game's console:
 
 A match whose game build the hydrator does not support yet ends with `Error: this match cannot be hydrated: <reason>` and exit status 1.
 
-> A generated demo is not a recording. Never pass one to `parse`, `convert` or `replay`.
+> A generated demo is not a recording. Never pass one to `parse`, `convert` or `replay`. They refuse files named `hydrated_*` or `hydrate_*`: `parse` stops when one is given by name, and with `--dir` all three skip them and say so.
 
 ---
 
