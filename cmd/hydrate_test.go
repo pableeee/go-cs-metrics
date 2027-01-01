@@ -185,6 +185,52 @@ func TestHydrateInstall(t *testing.T) {
 	}
 }
 
+func TestHydrateStartAndAnimation(t *testing.T) {
+	for _, c := range []struct {
+		answer string
+		want   []string
+		not    []string
+	}{
+		{
+			`{"ok":true,"check":true,"map":"de_example","patch":14108,"kit":14108,"route":"pre-ag2","seed":"donor","animated":true}`,
+			[]string{"Start:   borrowed from another match of this map", "Players: animated"}, []string{"not animated"},
+		},
+		{
+			`{"ok":true,"check":true,"map":"de_example","patch":14108,"kit":14108,"route":"pre-ag2","seed":"own","animated":true}`,
+			[]string{"Start:   the match's own", "Players: animated"}, []string{"borrowed"},
+		},
+		{
+			`{"ok":true,"check":true,"map":"de_example","patch":14202,"kit":14202,"route":"ag2","seed":"own"}`,
+			[]string{"Start:   the match's own", "Players: not animated"}, []string{"borrowed"},
+		},
+		{
+			// A hydrator that says nothing about it: nothing is claimed.
+			`{"ok":true,"check":true,"map":"de_example","patch":14202,"kit":14202,"route":"ag2"}`,
+			[]string{"Result:  this match can be hydrated"}, []string{"Start:", "Players:"},
+		},
+	} {
+		program, _ := fakeHydrator(t, c.answer, 0)
+		t.Setenv(hydratorEnv, program)
+
+		out, _, err := hydrate(t, "match.csraw2.tar", func() { hydrateCheck = true })
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		for _, want := range c.want {
+			if !strings.Contains(out, want) {
+				t.Errorf("%s\nthe output lacks %q:\n%s", c.answer, want, out)
+			}
+		}
+
+		for _, not := range c.not {
+			if strings.Contains(out, not) {
+				t.Errorf("%s\nthe output has %q:\n%s", c.answer, not, out)
+			}
+		}
+	}
+}
+
 func TestHydrateAlreadyThere(t *testing.T) {
 	program, _ := fakeHydrator(t, `{"ok":true,"reused":true,"output":"/replays/hydrated.dem","console":"playdemo replays/hydrated","map":"de_example","patch":14202,"kit":14202,"route":"ag2"}`, 0)
 	t.Setenv(hydratorEnv, program)

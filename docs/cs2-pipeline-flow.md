@@ -570,8 +570,8 @@ text. The program is found through `$CS2_HYDRATOR` (its path), else as `hydrator
 
 | Source | Description |
 |--------|-------------|
-| `<archive>.csraw2.tar` | The match as written by `convert`. Enough by itself from the second hydration of a match on |
-| `<recording>.dem` | The recording. Needed the first time: the hydrator cuts its start from it and keeps that. Given alone, the hydrator runs `convert` on it first |
+| `<archive>.csraw2.tar` | The match as written by `convert`. Enough by itself from the second hydration of a match on, and from the first one when the hydrator can borrow the start of another match of the same map that it hydrated before |
+| `<recording>.dem` | The recording. Needed the first time unless a start can be borrowed: the hydrator cuts its start from it and keeps that. Given alone, the hydrator runs `convert` on it first |
 | the hydrator's own data | Build kits, map data of the installed game, kept starts of recordings. None of it is read or written by go-cs-metrics |
 
 ### Outputs
@@ -605,8 +605,15 @@ can be written), 1 otherwise.
 | `--out`, `--install`, `--check`, `--force` | `-out`, `-install`, `-check`, `-force` |
 
 Keys read from the answer: `ok`, `reason`, `check`, `output`, `reused`, `console`,
-`console_note`, `map`, `date`, `patch`, `kit`, `route`, `notes`. Other keys are ignored.
-A change of those flags or keys in the hydrator breaks this command.
+`console_note`, `map`, `date`, `patch`, `kit`, `route`, `seed`, `animated`, `notes`.
+Other keys are ignored. A change of those flags or keys in the hydrator breaks this
+command.
+
+`seed` is `own` (the demo starts from the match's own recording) or `donor` (from
+another match of the same map, with this match's players in the place of its own), and
+`animated` says whether the players' bodies move. The command prints them as the lines
+`Start:` and `Players:`; a hydrator that gives no `seed` (an older one, or for a demo it
+found already made) gets neither line.
 
 ---
 

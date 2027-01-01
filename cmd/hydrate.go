@@ -36,7 +36,9 @@ variable CS2_HYDRATOR (its path), else on $PATH.
 
 The match is given as a recording (.dem) or as an archive (.csraw2.tar). The first
 hydration of a match needs its recording: give the .dem itself, or name it with
---recording next to the archive. Later runs work from the archive alone.
+--recording next to the archive. Later runs work from the archive alone. The archive
+alone is also enough when the hydrator can borrow the start of another match of the
+same map that it hydrated before; the output then says so.
 
 One of --out, --install and --check says what to do:
   --out <file>   write the demo to that file
@@ -77,6 +79,8 @@ type hydrateResult struct {
 	Patch       int      `json:"patch"`
 	Kit         int      `json:"kit"`
 	Route       string   `json:"route"`
+	Seed        string   `json:"seed"`
+	Animated    bool     `json:"animated"`
 	Notes       []string `json:"notes"`
 }
 
@@ -242,6 +246,23 @@ func printHydrateResult(w io.Writer, res *hydrateResult) {
 
 	if !res.OK {
 		return
+	}
+
+	// Whose start the demo has, and whether the players move their bodies. A hydrator
+	// that does not say (an older one, or for a demo it found already made) gives no seed.
+	switch {
+	case res.Seed == "donor":
+		fmt.Fprintln(w, "Start:   borrowed from another match of this map (what the players wear and carry is that match's)")
+	case res.Seed != "":
+		fmt.Fprintln(w, "Start:   the match's own")
+	}
+
+	switch {
+	case res.Seed == "":
+	case res.Animated:
+		fmt.Fprintln(w, "Players: animated")
+	default:
+		fmt.Fprintln(w, "Players: not animated (they slide along their paths)")
 	}
 
 	switch {

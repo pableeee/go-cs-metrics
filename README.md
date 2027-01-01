@@ -944,7 +944,7 @@ Write a demo file the game client plays from one match ("hydration"). The comman
 ./go-cs-metrics hydrate <recording.dem | archive.csraw2.tar> [--recording <recording.dem>] (--out <file> | --install | --check)
 ```
 
-The first hydration of a match needs its recording: give the `.dem`, or name it with `--recording` next to the archive. Later runs work from the archive alone.
+The first hydration of a match needs its recording: give the `.dem`, or name it with `--recording` next to the archive. Later runs work from the archive alone. The archive alone is also enough when the hydrator can borrow the start of another match of the same map that it hydrated before.
 
 | Flag | Default | Description |
 |------|---------|-------------|
@@ -964,12 +964,16 @@ The first hydration of a match needs its recording: give the `.dem`, or name it 
 ```
 Match:   de_mirage  2025-01-02
 Build:   patch 14202, route ag2, build kit of patch 14202
+Start:   the match's own
+Players: not animated (they slide along their paths)
 Demo:    .../game/csgo/replays/hydrated_de_mirage_20250102_0a1b2c3d.dem
 
 In the game's console:
   playdemo replays/hydrated_de_mirage_20250102_0a1b2c3d
   (first person needs cl_demo_predict 0: a generated demo has no player input records)
 ```
+
+`Start` says whose first second the demo has: the match's own, or one borrowed from another match of the same map, in which case the players wear and carry what that match's players did. `Players` says whether their bodies are animated; that depends on the game build the start was recorded with, so a borrowed start of an older build gives an animated demo of a newer match.
 
 A match whose game build the hydrator does not support yet ends with `Error: this match cannot be hydrated: <reason>` and exit status 1.
 
