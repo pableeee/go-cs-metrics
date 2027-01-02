@@ -59,7 +59,7 @@ const quickHashBytes = 64 << 10 // 64 KB
 // Memory note: like the v1 parser, this allocates heavily inside
 // demoinfocs. Callers parsing many demos should set GOMEMLIMIT and run
 // sequentially; see internal/parser/parser.go for the analysis.
-func ParseDemoV2(path, tier, matchType string) (*csraw.Match, error) {
+func ParseDemoV2(path, tier, matchType string, opts ...Option) (*csraw.Match, error) {
 	f, err := os.Open(path)
 	if err != nil {
 		return nil, fmt.Errorf("open demo: %w", err)
@@ -108,7 +108,15 @@ func ParseDemoV2(path, tier, matchType string) (*csraw.Match, error) {
 		ProjectileHz:           ProjectileHz,
 	}
 
+	for _, o := range opts {
+		o(s)
+	}
+
 	s.registerHandlers(p)
+
+	if !s.noSounds {
+		s.registerSoundHandlers(p)
+	}
 
 	// Frame-walk loop: per-tick sampling lives here, after handlers have
 	// fired for the frame so the live game state reflects the latest events.
@@ -128,6 +136,7 @@ func ParseDemoV2(path, tier, matchType string) (*csraw.Match, error) {
 	}
 
 	s.finishUtility()
+	s.finishSounds()
 
 	// Finalise tickrate-derived fields and map name once parsing is done.
 	tickrate := p.TickRate()
