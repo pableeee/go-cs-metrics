@@ -21,12 +21,17 @@ A command-line tool for parsing Counter-Strike 2 match demos (`.dem`) and comput
   - [rounds](#rounds)
   - [trend](#trend)
   - [deaths](#deaths)
+  - [swing](#swing)
+  - [query](#query)
   - [sql](#sql)
   - [drop](#drop)
   - [analyze](#analyze)
   - [export](#export)
+  - [vrs-sync](#vrs-sync)
+  - [backtest-dataset](#backtest-dataset)
   - [summary](#summary)
   - [hydrate](#hydrate)
+- [Updating: old archives and databases](#updating-old-archives-and-databases)
 - [Integration with simbo3](#integration-with-simbo3)
 - [Metric Definitions](#metric-definitions)
   - [General](#general)
@@ -34,12 +39,12 @@ A command-line tool for parsing Counter-Strike 2 match demos (`.dem`) and comput
   - [Trades](#trades)
   - [Utility](#utility)
   - [Crosshair Placement](#crosshair-placement)
+  - [Scan Volatility](#scan-volatility-panic-swiping)
+  - [Round Context](#round-context-resources--positioning)
   - [Duel Engine](#duel-engine)
   - [AWP Death Classifier](#awp-death-classifier)
   - [Flash Quality](#flash-quality)
   - [Weapon Breakdown](#weapon-breakdown)
-- [Baseline Comparisons](#baseline-comparisons)
-  - [Tier Tags](#tier-tags)
 - [Database](#database)
 - [Architecture](#architecture)
 - [Development](#development)
@@ -51,7 +56,7 @@ A command-line tool for parsing Counter-Strike 2 match demos (`.dem`) and comput
 ## Features
 
 - **Full demo parsing** — tick-level event extraction using [`demoinfocs-golang`](https://github.com/markus-wa/demoinfocs-golang): kills, damage, flashes, weapon fires, spotted-flag transitions.
-- **Rich metric suite** — K/D/A, ADR, KAST, HS%, entry frags, trade kills/deaths, utility damage, unused utility, flash assists, flash quality, crosshair placement, duel engine (exposure time, hits-to-kill, pre-shot correction), AWP death classification.
+- **Rich metric suite** — K/D/A, ADR, KAST, HS%, entry frags, trade kills/deaths, utility damage, flash assists, flash quality, crosshair placement, duel engine (exposure time, hits-to-kill, pre-shot correction), AWP death classification.
 - **Role detection** — per-match heuristic label (AWPer / Entry / Support / Rifler) computed from kill distribution and opening/utility stats; shown in the player table.
 - **Buy type** — eco/half/force/full classification per player per round, derived from equipment value at freeze-end; used in drill-down tables.
 - **Aim timing** — Median TTK (ms from first shot fired to kill), Median TTD (ms from enemy's first shot to your death), and one-tap kill percentage.
@@ -70,12 +75,14 @@ A command-line tool for parsing Counter-Strike 2 match demos (`.dem`) and comput
 
 ## Prerequisites
 
-- **Go 1.24+**
+- **Go 1.24+**, only to build from source
 - A CS2 `.dem` file (download manually from Refrag, cs-demo-manager, or CS2's Watch menu)
 
 ---
 
 ## Installation
+
+Binaries for Linux, macOS (both amd64 and arm64) and Windows (amd64) are on the [releases page](https://github.com/pableeee/go-cs-metrics/releases/latest). To build from source instead:
 
 ```sh
 # Clone the repo
@@ -89,7 +96,9 @@ make build
 make install
 ```
 
-The binary is named `go-cs-metrics` (or `csmetrics` if you install via `go install`).
+The binary is named `go-cs-metrics`. Its own help calls it `csmetrics`.
+
+After an update, see [Updating: old archives and databases](#updating-old-archives-and-databases).
 
 ---
 
@@ -112,8 +121,10 @@ The binary is named `go-cs-metrics` (or `csmetrics` if you install via `go insta
 GOMEMLIMIT=4294967296 ./go-cs-metrics convert --dir ~/demos/pro/iem_katowice_2025/ --tier pro
 
 # Step 2 — ingest into DB (no demoinfocs, many workers, parquet decode only)
-./go-cs-metrics replay --dir ~/demos/pro/iem_katowice_2025/
+./go-cs-metrics replay --dir ~/demos/pro/iem_katowice_2025/ --workers 8
 ```
+
+The date of a match is the modification time of its `.dem`, which copying or unpacking can change. Check it with `info` before converting. Demos downloaded with `demoget` need `demoget touch-dates` first.
 
 **Querying stored data:**
 
@@ -236,9 +247,9 @@ Convert `.dem` files to the `.csraw2.tar` intermediate format. This runs one dem
 ./go-cs-metrics convert --dir <event_dir> --tier <tier> [flags]
 ```
 
-`.csraw2.tar` is the v2 intermediate format — see `docs/csraw-v2-spec.md` in the `csraw` repository for the schema. It captures every gameplay-relevant field the parser sees, so re-aggregation never needs to revisit the `.dem`. Once converted, the original `.dem` files can be deleted to reclaim disk space.
+`.csraw2.tar` is the v2 intermediate format — see `docs/csraw-v2-spec.md` in the `csraw` repository for the schema. It captures every gameplay-relevant field the parser sees, so computing the metrics again never needs the `.dem`. The `.dem` files can be deleted to reclaim disk space once their archives exist, with one caveat: what a later version of the converter adds to the format can only come from the `.dem`. See [Upgrading old archives](docs/upgrading-archives.md).
 
-> **Memory:** Each `.dem` parse still allocates 4–29 GB peak. Always set `GOMEMLIMIT` and keep `--workers 1` during conversion.
+> **Memory:** Each `.dem` parse can need several GB (up to 29 GB measured). Always set `GOMEMLIMIT` and keep `--workers 1` during conversion.
 
 | Flag | Default | Description |
 |------|---------|-------------|
@@ -280,7 +291,9 @@ Ingest `.csraw2.tar` files into the database. No demoinfocs is involved — the 
 ./go-cs-metrics replay --dir <event_dir> [flags]
 ```
 
-This is the fast path for (re-)building the database from a set of `.csraw2.tar` files. Per-demo cost is dominated by parquet decode — no demoinfocs work needed.
+This is the fast path for (re-)building the database from a set of `.csraw2.tar` files. Per-demo cost is dominated by parquet decode — no demoinfocs work needed. Archives of every schema version are accepted.
+
+`--force` replaces the stored row: the match type goes back to the archive's, the baseline mark is removed, and `event_id` is only kept if the directory has its `event.json`. [How to restore them](docs/upgrading-archives.md#1-refresh-the-database-replay---force).
 
 | Flag | Default | Description |
 |------|---------|-------------|
@@ -360,6 +373,8 @@ Show basic metadata and database status for one or more demo files without perfo
 
 - **`.dem` files** — only the first 64 KB is read to compute the quick hash; completes in milliseconds even for multi-gigabyte demos.
 - **`.csraw2.tar` files** — `header.json` is read directly (no parquet decode); shows the embedded SHA-256, quick hash, map, date, tier, schema version, and player count.
+
+`info` opens the database, so on a new machine it fails until the first `parse` or `replay` has created `~/.csmetrics/`.
 
 **Example output — `.dem` already stored:**
 ```
@@ -684,7 +699,7 @@ players and validated as such before anything prints.
 
 ### drop
 
-Permanently delete the metrics database file. All stored demo data is lost; re-parse your demos to rebuild.
+Permanently delete the metrics database file. All stored demo data is lost; run `replay` on your archives (or `parse` on your demos) to rebuild it.
 
 ```
 ./go-cs-metrics drop [--force]
@@ -701,7 +716,7 @@ Without `--force`, the command prints the database path and exits safely. Add `-
 # Deleted: /home/user/.csmetrics/metrics.db
 ```
 
-> Use this before re-parsing when a schema change requires a full rebuild.
+> Rarely needed: new columns are added to an existing database, and `replay --force` fills them. See [Updating](#updating-old-archives-and-databases).
 
 ---
 
@@ -746,7 +761,7 @@ The response is rendered as formatted markdown in the terminal (via `glamour`) a
 |---------|----------|
 | `overview` | role, K/D, HS%, ADR, KAST%, kills, assists, deaths, rounds, rounds_won, win_rate |
 | `opening` / `trades` | kills/deaths; trade timing median ms |
-| `utility` | flash assists, effective flashes, utility damage, unused utility |
+| `utility` | flash assists, effective flashes, utility damage, unused utility (not recorded at present, see [Utility](#utility)) |
 | `aim` | median TTK, median TTD, one-tap%, correction°, counter-strafe% |
 | `awp_deaths` | total, dry-peek %, re-peek %, isolated % |
 | `clutch` | 1v1–1v5 wins/attempts/% |
@@ -759,6 +774,32 @@ The response is rendered as formatted markdown in the terminal (via `glamour`) a
 | `buy_profile` | avg kills/damage/KAST%/win_rate by eco tier |
 | `post_plant` | avg kills/damage/KAST%/win_rate in vs. outside post-plant |
 | `low_confidence` | list of metrics with insufficient sample sizes |
+
+---
+
+### query
+
+Find rounds that match an expression, across any number of `.csraw2.tar` files. No database is involved, and `--dir` is searched recursively.
+
+```
+./go-cs-metrics query --dir <dir> '<expression>' [flags]
+```
+
+| Flag | Default | Description |
+|------|---------|-------------|
+| `--dir` | *(required)* | Root directory of the `.csraw2.tar` files |
+| `--csv` | `false` | Print every variable of each round as CSV |
+| `--html <file>` | `""` | Also write a page that replays the matching rounds on the radar |
+| `--limit <n>` | `200` | Most rounds to put into the page |
+| `--radar-dir <dir>` | `~/git/cs/cs-demo-viewer/internal/maps/overviews` | Radar images for the page, from a checkout of [cs-demo-viewer](https://github.com/pableeee/cs-demo-viewer) |
+
+```sh
+# CT retakes with two players or fewer left
+./go-cs-metrics query --dir ~/demos/converted-pro/ \
+  'planted && winner == "CT" && alive_plant_ct <= 2' --html retakes.html
+```
+
+The expressions are written in [CEL](https://cel.dev). All variables and more examples: [docs/query-command.md](docs/query-command.md).
 
 ---
 
@@ -781,6 +822,7 @@ The query is passed as a single argument (quote it in the shell if it contains s
 | `player_round_stats` | `demo_hash`, `steam_id` (TEXT), `round_number`, `team`, `kills`, `damage`, `buy_type`, `is_post_plant`, `is_in_clutch`, `clutch_enemy_count`, … |
 | `player_weapon_stats` | `demo_hash`, `steam_id` (TEXT), `weapon`, `kills`, `headshot_kills`, `damage`, `hits`, `shots_fired`, `shots_visible`, `hits_visible`, `head_hits`, `head_hits_visible` |
 | `player_duel_segments` | `demo_hash`, `steam_id` (TEXT), `round_number`, `weapon_bucket`, `distance_bin`, `duel_count`, `first_hit_count`, `first_hit_hs_count`, `median_shot_delay_ms`, … |
+| `flash_events` | `demo_hash`, `match_date`, `map_name`, `round_number`, `tick`, `thrower_id` (TEXT), `thrower_team`, `victim_id` (TEXT), `victim_team`, `duration_s`, `is_team_flash`, `blind_angle_deg`, `distance_m`, `victim_x/y/z`, `flash_x/y/z`, … |
 | `grenade_events` | `demo_hash`, `match_date`, `map_name`, `round_number`, `throw_tick`, `end_tick`, `thrower_id` (TEXT), `thrower_team`, `grenade_type` (`smoke`/`flash`/`he`/`molotov`/`decoy`), `throw_x/y/z`, `land_x/y/z` |
 | `player_death_events` | `demo_hash`, `match_date`, `map_name`, `round_number`, `tick`, `victim_id` (TEXT), `victim_team`, `killer_id` (TEXT), `killer_team`, `weapon`, `is_headshot`, `victim_x/y/z`, `killer_x/y/z`, `victim_yaw`, `distance_m`, `was_flashed`, `was_traded`, `is_opening_death`, `round_phase` (`pistol`/`early`/`mid`/`late`/`post_plant`), `killer_sight_tick`, `victim_sight_tick`, `bomb_planted` |
 
@@ -812,7 +854,7 @@ The query is passed as a single argument (quote it in the shell if it contains s
 ### export
 
 Export team aggregate stats as a JSON file in the format expected by
-[cs2-pro-match-simulator (simbo3)](https://github.com/pable/cs2-pro-match-simulator).
+cs2-pro-match-simulator (`simbo3`).
 Queries the database for a roster of SteamID64s and computes map win rates, CT/T round
 win rates, match counts, and HLTV Rating 2.0 proxy values — all derived from the parsed
 demo data.
@@ -827,6 +869,9 @@ demo data.
 | `--players <ids>` | `""` | Comma-separated SteamID64s (takes precedence over `--roster`) |
 | `--roster <file>` | `""` | JSON file `{"team":"...","players":["...",...]}` |
 | `--since <days>` | `90` | Look-back window in days |
+| `--before <date>` | `""` | Leave out demos on or after this date (`YYYY-MM-DD`); `--since` then counts back from it |
+| `--half-life <days>` | `35` | Days after which a demo weighs half as much (`0` = all demos weigh the same) |
+| `--vrs-db <file>` | `~/.csmetrics/vrs.db` | Standings from [`vrs-sync`](#vrs-sync), for ratings by strength of the opponent; left out when the file does not exist |
 | `--quorum <n>` | `3` | Minimum roster players that must appear in a demo for it to be included |
 | `--rating-shrink-rounds <k>` | `0` (off) | Empirical-Bayes shrinkage of player ratings toward the prior, in weighted rounds (e.g. `200` regresses thin-sample teams toward the population mean) |
 | `--rating-prior <p>` | `-1` (auto) | Prior mean rating to shrink toward; auto = population mean over the window |
@@ -891,6 +936,40 @@ The top 5 players by rounds played are selected. Fewer than 5 are padded with `1
 ```
 
 See [Integration with simbo3](#integration-with-simbo3) for the full workflow.
+
+---
+
+### vrs-sync
+
+Download Valve's regional standings (VRS) into `~/.csmetrics/vrs.db`. `export` uses them to rate players separately against strong opponents. Only snapshots that are not stored yet are fetched.
+
+```
+./go-cs-metrics vrs-sync [--year 2026] [--force] [--vrs-db <file>]
+```
+
+| Flag | Default | Description |
+|------|---------|-------------|
+| `--year` | `2024,2025,2026` | Years to fetch, separated by commas |
+| `--force` | `false` | Fetch the stored snapshots again |
+| `--vrs-db` | `~/.csmetrics/vrs.db` | Database file |
+
+---
+
+### backtest-dataset
+
+Build a dataset for `simbo3 backtest` from a list of past matches. The stats of each match come only from demos dated before it, so the result cannot leak into the prediction.
+
+```
+./go-cs-metrics backtest-dataset --spec matches.json [--out dataset.json] [flags]
+```
+
+| Flag | Default | Description |
+|------|---------|-------------|
+| `--spec` | *(required)* | JSON array of matches: `match_id`, `event_date`, `format`, `team_a_roster`, `team_b_roster` (paths of roster files), `maps`, `a_won_series` |
+| `--out` | stdout | Output file |
+| `--window` | `90` | Days to look back from `event_date` |
+| `--quorum` | `3` | Minimum roster players per demo |
+| `--half-life` | `35` | Days after which a demo weighs half as much (`0` = all demos weigh the same) |
 
 ---
 
@@ -979,10 +1058,24 @@ A match whose game build the hydrator does not support yet ends with `Error: thi
 
 ---
 
+## Updating: old archives and databases
+
+New versions keep reading everything older versions wrote. What to run after an update:
+
+| You want | Run | Needs the `.dem`? |
+|---|---|---|
+| New or corrected metrics for stored demos | `replay --dir <dir> --force` on their archives | No |
+| Data that old archives do not hold (sounds, fire areas, inventories, …) | `convert --force`, then `replay --force` | Yes |
+| To use a `.csdem.gz` (the format before May 2026) | `convert` on the original demo | Yes |
+
+`info <archive>` prints the schema version of an archive. `parse` never recomputes a stored demo. The full guide, with what each version lacks and how to keep the match dates right, is [docs/upgrading-archives.md](docs/upgrading-archives.md).
+
+---
+
 ## Integration with simbo3
 
 `go-cs-metrics export` bridges this tool to
-[cs2-pro-match-simulator](https://github.com/pable/cs2-pro-match-simulator), which
+cs2-pro-match-simulator, which
 forecasts CS2 BO3 match outcomes via Monte Carlo simulation.
 
 **Full workflow:**
@@ -1111,7 +1204,7 @@ A **trade** is detected within a 5-second window (configurable via `TicksPerSeco
 |--------|------------|
 | **Flash Assists (FA)** | Rounds where the player's flash blinded an enemy who was subsequently killed by a teammate (detected via `AssistedFlash` flag on the kill event). |
 | **Utility Damage** | Total health damage dealt by HE grenades, molotovs, and incendiary grenades. |
-| **Unused Utility** | Count of non-flash grenades (HE, molotov, incendiary, smoke, decoy) remaining in inventory at round end. High values indicate unexploited utility budget. |
+| **Unused Utility** | Count of non-flash grenades (HE, molotov, incendiary, smoke, decoy) remaining in inventory at round end. High values indicate unexploited utility budget. **Not recorded at present:** it is 0 for every demo stored through the current parser, whether from a `.dem` or an archive. |
 
 ---
 
@@ -1269,8 +1362,8 @@ Two ingestion paths feed the same pipeline:
 │  parserv2 (internal/         │   │  csraw (the csraw module)   │
 │  parserv2)                   │   │  Read → *csraw.Match        │
 │  demoinfocs-golang v5        │   │                             │
-│  → *csraw.Match              │   │  RAM: a few MB              │
-│  RAM: 4–29 GB peak/demo      │   │  workers: many              │
+│  → *csraw.Match              │   │  RAM: a few hundred MB      │
+│  RAM: up to 29 GB/demo       │   │  workers: many              │
 │  workers: 1 (forced)         │   │                             │
 └──────────────┬───────────────┘   └────────────┬────────────────┘
                │                                │
@@ -1321,7 +1414,7 @@ Two ingestion paths feed the same pipeline:
 | | `.dem` via `parse` | `.csraw2.tar` via `replay` |
 |---|---|---|
 | Workers | 1 (forced) | many |
-| RAM peak | 4–29 GB/demo | a few MB (parquet decode) |
+| RAM peak | up to 29 GB/demo | a few hundred MB/worker |
 | Per-demo cost | full demoinfocs walk | parquet decode + aggregator pass |
 
 **Package layout:**
@@ -1340,7 +1433,16 @@ Two ingestion paths feed the same pipeline:
 │   ├── player.go    # player command (cross-match aggregate report, --map/--since/--last)
 │   ├── rounds.go    # rounds command (per-round drill-down)
 │   ├── trend.go     # trend command (chronological per-match trend)
+│   ├── deaths.go    # deaths command (death drill-down)
+│   ├── swing.go     # swing command (round swing and duel swing)
+│   ├── query.go     # query command (find rounds in archives, 2D replay page)
 │   ├── sql.go       # sql command (raw SQL query)
+│   ├── summary.go   # summary command (database overview)
+│   ├── export.go    # export command (team stats for simbo3)
+│   ├── vrs_sync.go  # vrs-sync command (Valve standings)
+│   ├── backtest_dataset.go # backtest-dataset command (past matches for simbo3)
+│   ├── hydrate.go   # hydrate command (runs the separate hydrator program)
+│   ├── drop.go      # drop command (delete the database)
 │   ├── analyze.go   # analyze command (AI-powered grounded analysis)
 │   ├── csraw2-compare/ # standalone .dem-vs-csraw2 validation tool
 │   └── csraw2-probe/   # standalone size/timing probe for one .dem → .csraw2.tar
@@ -1415,8 +1517,8 @@ go test ./internal/aggregator/... -run TestTradeKill -v
 
 - **Match date**: Uses the demo file's modification time (`os.Stat` mtime), which reflects when CS2 wrote the demo to disk (end of match).
 - **Crosshair placement**: Uses server-side `m_bSpottedByMask` as a proxy for first-sight. This may fire slightly before the player's client renders the enemy. Values should be treated as directional, not absolute.
-- **Schema changes**: New columns are added automatically at startup via `ALTER TABLE ... ADD COLUMN ... DEFAULT 0/''`. Existing demos default to `0` for new integer columns (e.g. `rounds_won`, `won_round`) — re-parse demos to get accurate values for newly added metrics. A full DB rebuild is only required if a column type or table structure changes.
-- **Automated demo download**: Both FACEIT and Valve MM automated download are non-functional due to platform authentication changes. See `docs/demo-download-automation.md` for details and a path forward.
+- **Schema changes**: New columns are added automatically at startup via `ALTER TABLE ... ADD COLUMN ... DEFAULT 0/''`. Existing demos default to `0` for new integer columns (e.g. `rounds_won`, `won_round`) — run `replay --force` on their archives to get accurate values for newly added metrics. A full DB rebuild is only required if a column type or table structure changes.
+- **Automated demo download**: Both FACEIT and Valve MM automated download are non-functional due to platform authentication changes.
 
 ### Planned
 

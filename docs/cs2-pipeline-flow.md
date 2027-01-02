@@ -157,6 +157,11 @@ comma-split player names (col 4, markdown links unwrapped).
 
 ### Key flags
 
+> **Not in the published `demoget`:** `--reresolve`, the four `--cf-*` / `--no-cf-solver`
+> flags, the `cf-solve` command and the `no_demo` retry described below are not in the
+> public history of `cs-demo-downloader` (checked 2027-01-02). A binary built from that
+> repository does not know them.
+
 | Flag | Default | Description |
 |------|---------|-------------|
 | `--event` | (all) | Sync only this event ID |
@@ -190,8 +195,7 @@ comma-split player names (col 4, markdown links unwrapped).
   the real Chrome itself. Expect Chrome windows to appear during syncs — brief for
   solves, open for the duration of a download in fallback mode.
   `--no-cf-solver` disables this; `--cf-clearance`/`--cf-ua` seed a manual cookie;
-  `demoget cf-solve` prints export lines for other tools. See cs-demo-downloader's
-  CLAUDE.md for details.
+  `demoget cf-solve` prints export lines for other tools.
 
 ---
 
@@ -258,7 +262,8 @@ Written to `~/.csmetrics/metrics.db`:
 | `player_match_stats` | Per-player per-demo aggregated stats (35+ columns). Kills count only on opponents, as on the in-game scoreboard; team kills and suicides count only as deaths |
 | `player_round_stats` | Per-round breakdown for each player |
 | `player_weapon_stats` | Per-weapon kill/damage/shot breakdown (incl. accuracy and the aimed/blind split) |
-| `player_duel_segments` | FHHS duel segments (weapon+distance bins) |
+| `player_duel_segments` | FHHS duel segments (round+weapon+distance bins) |
+| `flash_events` | One row per blinded player with thrower, duration, blind angle, distance and both positions |
 | `grenade_events` | One row per grenade throw-to-land (smoke/flash/he/molotov/decoy) with throw + land positions; `match_date` and `map_name` denormalized for fast meta queries |
 | `player_death_events` | One row per kill, team kills and suicides included, with victim/killer positions, victim yaw, distance, `was_flashed`, `was_traded`, `is_opening_death`, `round_phase`; `match_date` and `map_name` denormalized for heatmaps and meta tracking |
 
@@ -267,7 +272,7 @@ Written to `~/.csmetrics/metrics.db`:
 | Flag | Default | Description |
 |------|---------|-------------|
 | `--dir` | required | Directory containing `.dem` files (non-recursive) |
-| `--tier` | `""` | Event tier tag stored in `demos.tier` (e.g. `pro`) |
+| `--tier` | `""` | Event tier tag stored in `demos.tier` (e.g. `pro`); without it, the one in the `event.json` of the directory |
 | `--workers` | NumCPU | Parallel parse workers (use 1 for large batches to avoid OOM) |
 
 ### Memory
@@ -288,7 +293,8 @@ GOMEMLIMIT=4294967296 ./go-cs-metrics parse --dir ~/demos/pro/iem_cologne_2025/ 
 Performs a single demoinfocs parse pass (via `internal/parserv2`) and writes
 a `.csraw2.tar` archive alongside each `.dem`. The archive captures every
 gameplay-relevant field the parser sees, so re-aggregation never needs to
-revisit the `.dem`. Original `.dem` files can be deleted after conversion
+revisit the `.dem`. Only data added to the format later does (see
+[upgrading-archives.md](upgrading-archives.md)). Original `.dem` files can be deleted after conversion
 to reclaim disk space — **but only once the `.csraw2.tar` actually exists**;
 never delete a `.dem` just because `convert` exited. To make that safe,
 `convert` exits **non-zero** when nothing was produced (`0 converted` with
@@ -401,8 +407,13 @@ Same as `parse` — writes to `metrics.db` tables: `demos`, `player_match_stats`
 |------|---------|-------------|
 | `--dir` | required | Directory containing `.csraw2.tar` files (non-recursive) |
 | `--tier` | from header | Override the tier label embedded in `header.tier` |
-| `--workers` | 1 | Parallel load+aggregate workers (safe to increase — low RAM) |
+| `--workers` | 1 | Parallel load+aggregate workers (each needs a few hundred MB) |
 | `--force` | false | Re-aggregate even if demo hash already in DB |
+
+After an update of `go-cs-metrics` that adds or corrects a metric, run `replay --force` on
+every event directory. It replaces the whole row of the demo, so keep each `event.json`
+next to the archives. Details, and when a new conversion is needed instead:
+[upgrading-archives.md](upgrading-archives.md).
 
 ---
 
@@ -427,7 +438,7 @@ Same as `parse` — writes to `metrics.db` tables: `demos`, `player_match_stats`
 
 | Flag | Default | Description |
 |------|---------|-------------|
-| `--roster` | required | Roster JSON file (mutually exclusive with `--players`) |
+| `--roster` | required | Roster JSON file (or `--players`, which wins when both are given) |
 | `--players` | — | Comma-separated SteamID64s (overrides `--roster`) |
 | `--team` | from roster | Team name override |
 | `--since` | 90 | Look-back window in days |

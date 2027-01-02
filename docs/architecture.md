@@ -29,6 +29,11 @@ go-cs-metrics/
 │   ├── deaths.go                    # "deaths <steamid64>" — death drill-down over player_death_events
 │   ├── swing.go                     # "swing <steamid64>" — round swing + duel swing
 │   ├── sql.go                       # "sql <query>" — ad-hoc SQL query
+│   ├── summary.go                   # "summary" — database overview
+│   ├── export.go                    # "export" — team stats JSON for simbo3
+│   ├── vrs_sync.go                  # "vrs-sync" — Valve standings into vrs.db
+│   ├── backtest_dataset.go          # "backtest-dataset" — past matches for simbo3 backtest
+│   ├── hydrate.go                   # "hydrate" — runs the separate hydrator program
 │   └── drop.go                      # "drop [--force]" — delete the metrics database
 └── internal/
     ├── model/
@@ -71,10 +76,10 @@ Two equivalent paths feed the same aggregator → storage → report chain:
     ▼                                       ▼
 [parserv2] ParseDemoV2 → *csraw.Match   [csraw] Read → *csraw.Match
     │       • SHA-256 hash                  │  • parquet decode
-    │       • streams events to slices      │  • RAM: a few MB
-    │       • RAM: 4–29 GB peak             │  • workers: many
-    │       • workers: 1 (forced)           │  • speed: ~150 ms/demo
-    │       • speed: ~3 min/demo            │
+    │       • streams events to slices      │  • RAM: a few hundred MB
+    │       • RAM: up to 29 GB peak         │  • workers: many
+    │       • workers: 1 (forced)           │  • speed: ~1 s/demo
+    │       • speed: seconds to minutes     │
     │                                       │
     └──────────────────┬────────────────────┘
                        │  *csraw.Match
@@ -125,9 +130,9 @@ bottleneck:
 | Scenario | `.dem` via `parse` | `.csraw2.tar` via `replay`/`parse` |
 |---|---|---|
 | Workers | 1 (forced — OOM with >1) | many (no demoinfocs pressure) |
-| RAM peak | 4–29 GB per demo | a few MB (parquet decode only) |
+| RAM peak | up to 29 GB per demo | a few hundred MB per worker |
 | GOMEMLIMIT required | yes | no |
-| Re-ingest after schema change | re-parse .dem (slow) | `replay` from .csraw2.tar (fast) |
+| Re-ingest after schema change | re-parse .dem (slow) | `replay --force` from .csraw2.tar (fast) |
 
 ### Format
 
@@ -137,8 +142,8 @@ bottleneck:
 - one zstd-compressed parquet file per event stream (kills, damages, weapon
   fires, flashes, first sights, grenade throws/detonations, bomb actions,
   item pickups/drops, equip changes, chat commands, player samples,
-  projectile samples, inventory snapshots, and molotov/incendiary fires with
-  their individual flames)
+  projectile samples, inventory snapshots, molotov/incendiary fires with
+  their individual flames, and the sounds of the recording)
 
 The `pre_damage_*` / `post_damage_*` columns of `damages` are taken from the
 `player_hurt` event, not from the player entity, which usually still holds the values
@@ -166,7 +171,9 @@ GOMEMLIMIT=4294967296 ./go-cs-metrics convert --dir ~/demos/pro/<event>/ --tier 
 ./go-cs-metrics replay --dir ~/demos/pro/<event>/
 ```
 
-See `docs/csraw-v2-spec.md` in the `csraw` repository for the full format specification.
+See `docs/csraw-v2-spec.md` in the `csraw` repository for the full format specification,
+and [upgrading-archives.md](upgrading-archives.md) for what older archives lack and when to
+convert again.
 
 ---
 
@@ -448,6 +455,13 @@ Round swing per round is a fraction of a probability point, which means nothing 
 
 ## Parser: Event Handling Notes
 
+> This section describes `internal/parser`, the first parser, which only the
+> `csraw2-compare` validation tool still uses. `parse` and `convert` go through
+> `internal/parserv2`, which records the same facts in the streams of the archive; the
+> bridge (`internal/csraw2bridge`) then builds the `RawMatch` described here. The main
+> difference is the equipment value, which comes from the player samples
+> (`EquipmentValueCurrent()`).
+
 The parser registers handlers for eight event types from `demoinfocs-golang`:
 
 | Event | Action |
@@ -475,7 +489,7 @@ Additionally, the **frame-walk loop** inspects `m_bSpottedByMask` transitions ev
 
 ## Storage Schema
 
-Seven tables:
+Eight tables:
 
 ```
 demos                         (hash PK, map_name, date, type, tickrate, ct_score, t_score, tier, is_baseline, event_id, incomplete)
@@ -494,11 +508,17 @@ demos                         (hash PK, map_name, date, type, tickrate, ct_score
   ├── player_duel_segments     (demo_hash FK, steam_id, round_number, weapon_bucket, distance_bin,
   │                             duel_count, first_hit_count, first_hit_hs_count, median_shot_delay_ms,
   │                             median_corr_deg, median_sight_deg, median_expo_win_ms)
-  │                            UNIQUE(demo_hash, steam_id, weapon_bucket, distance_bin)
+  │                            UNIQUE(demo_hash, steam_id, round_number, weapon_bucket, distance_bin)
   │
   ├── grenade_events           (demo_hash FK, match_date, map_name, round_number,
   │                             throw_tick, end_tick, thrower_id, thrower_team,
   │                             grenade_type, throw_x/y/z, land_x/y/z)
+  │                            raw event log (no UNIQUE) — replaced per demo on re-parse
+  │
+  ├── flash_events             (demo_hash FK, match_date, map_name, round_number, tick,
+  │                             thrower_id/team, victim_id/team, duration_s, is_team_flash,
+  │                             victim_x/y/z, victim_yaw/pitch, flash_x/y/z,
+  │                             blind_angle_deg, distance_m)
   │                            raw event log (no UNIQUE) — replaced per demo on re-parse
   │
   └── player_death_events      (demo_hash FK, match_date, map_name, round_number, tick,
@@ -525,18 +545,26 @@ Subcommands, all accessed via a persistent `--db` flag on the root command:
 
 ```
 csmetrics parse [<demo.dem|.csraw2.tar>...] [--dir <dir>] [--player <steamid64>] [--type Label] [--tier Label] [--baseline] [--workers N]
-csmetrics convert --dir <event_dir> --tier <tier> [--out-dir <dir>] [--workers N] [--force]
-csmetrics replay --dir <event_dir> [--workers N] [--force]
+csmetrics convert --dir <event_dir> --tier <tier> [--out-dir <dir>] [--workers N] [--force] [--no-sounds]
+csmetrics replay --dir <event_dir> [--tier Label] [--workers N] [--force]
 csmetrics info <demo.dem|.csraw2.tar> [...]
 csmetrics list
 csmetrics show <hash-prefix> [--player <steamid64>]
 csmetrics player <steamid64> [<steamid64>...] [--map <name>] [--since <date>] [--last <N>] [--top <N>] [--top-min <N>]
 csmetrics rounds <hash-prefix> <steamid64>
 csmetrics trend <steamid64>
+csmetrics deaths <steamid64> [--map <name>] [--since <date>] [--before <date>] [--phase <phase>] [--top-weapons <N>]
+csmetrics swing <steamid64>... [--by-side] [--by-weapon] [--by-map] [--floor-ceiling] [--roster <file>] [--context] [--show-tables] [--top <N>]
+csmetrics analyze player <steamid64> "<question>"
+csmetrics analyze match <hash-prefix> "<question>"
 csmetrics sql "<query>"
 csmetrics drop [--force]
 csmetrics summary
-csmetrics query --dir <dir> '<cel-expression>' [--csv]
+csmetrics query --dir <dir> '<cel-expression>' [--csv] [--html <file>] [--limit <N>] [--radar-dir <dir>]
+csmetrics export (--roster <file> | --players <ids> --team <name>) [--since <days>] [--before <date>] [--quorum <N>] [--out <file>]
+csmetrics vrs-sync [--year <years>] [--force] [--vrs-db <file>]
+csmetrics backtest-dataset --spec <file> [--out <file>] [--window <days>] [--quorum <N>]
+csmetrics hydrate <recording.dem|archive.csraw2.tar> [--recording <file>] (--out <file> | --install | --check)
 ```
 
 See **[docs/query-command.md](query-command.md)** for the full variable reference, CEL syntax guide, and worked examples for all major use cases.
@@ -647,10 +675,10 @@ Tests use an in-memory SQLite database (`:memory:`). Each test opens a fresh dat
 - ~~**Round context**~~: Post-plant (`IsPostPlant`) and clutch detection (`IsInClutch`, `ClutchEnemyCount`) are now implemented and shown as `POST_PLT`/`CLUTCH_1vN` flags in the `rounds` command.
 - ~~**Trend view**~~: The `trend` command shows chronological per-match KPR/ADR/KAST% and TTK/TTD/one-tap% tables.
 - ~~**Counter-strafe %**~~: Implemented. Player horizontal speed is measured at each `WeaponFire` event from the position change since the previous frame; shots at ≤ 34 u/s (counter-strafed) are counted vs total shots per player to produce `CS%`. Shown in aim timing tables and `AVG_CS%` in the `player` command.
-- **Schema migrations**: The current schema is applied with `IF NOT EXISTS`, which is safe for initial creation but provides no migration path for adding columns. A versioned migration scheme (e.g. tracking schema version in a `meta` table) would be needed before the schema is considered stable. Currently, a DB rebuild (`rm metrics.db`) is required whenever the schema changes.
+- ~~**Schema migrations**: no migration path for adding columns.~~ New columns are added at startup (see [Storage Schema](#storage-schema)); `replay --force` fills them for stored demos. There is still no schema version in the database.
 - ~~**No index on FK columns**: `demo_hash` columns in child tables are not indexed. Fine for current query patterns (always full-scan of a single demo's rows) but will degrade as the database grows.~~ Fixed: indexes on `demo_hash` and `steam_id` in all child tables (plus `match_date` on `demos`) are now declared in schema.sql with `CREATE INDEX IF NOT EXISTS`.
 - **Distance bin for "unknown"**: Duels where the attacker had no weapon-fire event in the duel window (e.g., kill grenade, knife) or where the victim had no hit recorded are placed in the `"unknown"` distance bin. These are not surfaced as a quality warning in the current output.
 - **FHHS for losing duels**: `PlayerDuelSegment` only accumulates data from duels the player *won* (had a sight of the victim before the kill). FHHS for duels the player lost is not yet computed.
-- **Movement state segmentation** (standing/walking/running at first shot): Not implemented. Spec'd as a future extension in `docs/iteration-2.md`.
+- **Movement state segmentation** (standing/walking/running at first shot): Not implemented.
 - **Lateral velocity tracking** (Module 3): Excluded from implementation — unreliable at GOTV 32 Hz demo rate.
-- ~~**Per-map segment queries**: No multi-demo aggregation view.~~ The `player` command now aggregates stats and FHHS segments across all stored demos for a given SteamID64. Per-map filtering within that aggregate is not yet implemented.
+- ~~**Per-map segment queries**: No multi-demo aggregation view.~~ The `player` command now aggregates stats and FHHS segments across all stored demos for a given SteamID64. Filter it by map with `--map`.
