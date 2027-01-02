@@ -2,6 +2,7 @@ package aggregator
 
 import (
 	"math"
+	"sort"
 
 	"github.com/pable/go-cs-metrics/internal/model"
 	"github.com/pable/go-cs-metrics/internal/swing"
@@ -90,7 +91,20 @@ func computeRoundContext(raw *model.RawMatch) map[uint64]map[int]*roundContextRe
 	// ---- Pack distance: nearest alive teammate per sampled tick. ----
 	// A sole survivor (no alive teammate at the tick) contributes nothing:
 	// "infinitely far from the pack" would poison the average.
-	for _, idxs := range groups {
+	// In tick order: the sums below are float sums, whose result depends on the order of
+	// their terms, and a map is ranged over in no fixed order.
+	keys := make([]tickKey, 0, len(groups))
+	for k := range groups {
+		keys = append(keys, k)
+	}
+	sort.Slice(keys, func(a, b int) bool {
+		if keys[a].rn != keys[b].rn {
+			return keys[a].rn < keys[b].rn
+		}
+		return keys[a].tick < keys[b].tick
+	})
+	for _, key := range keys {
+		idxs := groups[key]
 		for _, i := range idxs {
 			si := &raw.ViewSamples[i]
 			best := math.MaxFloat64
