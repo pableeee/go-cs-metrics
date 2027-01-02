@@ -27,6 +27,9 @@ var (
 	compileAfterPlant float64
 	compileForce      bool
 	compileFollow     string
+	compileDeaths     bool
+	compileBefore     float64
+	compileAfter      float64
 )
 
 var compileCmd = &cobra.Command{
@@ -50,6 +53,10 @@ matches: always the first player, named "YOU", with "Mate 1" to "Mate 4" on the 
 and "Enemy 1" to "Enemy 5" on the other. The clips played as T come first, then those
 played as CT, so the ten change sides once. A round without that player cannot be used.
 
+With --deaths as well, every clip is a death of that player: it begins --before seconds
+before the death, in the middle of the round, and ends --after seconds after it. An archive
+named without a round gives every death in it, and --dir needs no --query then.
+
 A compilation is not a match. parse and replay refuse it, and query skips it.
 
 Examples:
@@ -57,6 +64,7 @@ Examples:
     --query 'planted && smokes_t >= 3 && flashes_t >= 2 && type_t == "full"'
   go-cs-metrics compile --out mine.csraw2.tar a.csraw2.tar:4 a.csraw2.tar:11 b.csraw2.tar:7
   go-cs-metrics compile --out me.csraw2.tar --follow 76561190000000000 a.csraw2.tar:4 b.csraw2.tar:7
+  go-cs-metrics compile --out deaths.csraw2.tar --follow 76561190000000000 --deaths a.csraw2.tar
   go-cs-metrics hydrate mirage.csraw2.tar --install`,
 	RunE: runCompile,
 }
@@ -71,6 +79,9 @@ func init() {
 	f.Float64Var(&compileLead, "lead", 3, fmt.Sprintf("seconds of freeze time before each clip, at least %d", compile.MinLeadSeconds))
 	f.Float64Var(&compileAfterPlant, "after-plant", 10, "seconds to show after the bomb plant; 0 shows the whole round")
 	f.StringVar(&compileFollow, "follow", "", "SteamID64 of a player to follow: always the first player, named \"YOU\"")
+	f.BoolVar(&compileDeaths, "deaths", false, "show the deaths of the --follow player instead of whole rounds")
+	f.Float64Var(&compileBefore, "before", 10, "with --deaths: seconds to show before each death")
+	f.Float64Var(&compileAfter, "after", 3, "with --deaths: seconds to show after each death")
 	f.BoolVar(&compileForce, "force", false, "write over an existing --out file")
 	_ = compileCmd.MarkFlagRequired("out")
 }
@@ -89,7 +100,14 @@ func runCompile(cmd *cobra.Command, args []string) error {
 		return fmt.Errorf("%s exists: use --force to write over it", compileOut)
 	}
 
-	b, err := compile.New(compile.Options{LeadSeconds: compileLead, AfterPlantSeconds: compileAfterPlant, Follow: compileFollow})
+	if compileDeaths && compileFollow == "" {
+		return errors.New("--deaths needs --follow with the player's SteamID64")
+	}
+
+	b, err := compile.New(compile.Options{
+		LeadSeconds: compileLead, AfterPlantSeconds: compileAfterPlant, Follow: compileFollow,
+		BeforeSeconds: compileBefore, AfterSeconds: compileAfter,
+	})
 	if err != nil {
 		return err
 	}
@@ -101,19 +119,28 @@ func runCompile(cmd *cobra.Command, args []string) error {
 	case len(args) > 0 && (compileQuery != "" || compileDir != "" || compileMap != ""):
 		return errors.New("give a query or a list of rounds, not both")
 	case len(args) > 0:
-		if refs, err = parseRoundRefs(args); err != nil {
+		if refs, err = parseRoundRefs(args, compileDeaths); err != nil {
 			return err
 		}
+		if refs, err = everyDeath(refs, compileFollow); err != nil {
+			return err
+		}
+		limit = len(refs)
 		if len(refs) > compile.MaxClips {
 			return fmt.Errorf("a compilation holds at most %d rounds", compile.MaxClips)
 		}
-	case compileQuery == "" || compileDir == "":
+	case compileDir == "" || compileQuery == "" && !compileDeaths:
 		return errors.New("name the rounds as <archive>:<round>, or give --dir and --query")
 	default:
 		if limit = compileLimit; limit < 1 || limit > compile.MaxClips {
 			return fmt.Errorf("--limit must be from 1 to %d", compile.MaxClips)
 		}
-		hits, err := scanRounds(compileDir, compileQuery, compileMap, false)
+		var hits []roundquery.RoundRecord
+		if compileQuery == "" {
+			hits, err = scanDeaths(compileDir, compileMap, compileFollow)
+		} else {
+			hits, err = scanRounds(compileDir, compileQuery, compileMap, false)
+		}
 		if err != nil {
 			return err
 		}
@@ -123,11 +150,18 @@ func runCompile(cmd *cobra.Command, args []string) error {
 	}
 
 	if compileFollow != "" {
-		if refs = followedSideFirst(b, refs, limit, len(args) == 0); len(refs) == 0 {
+		if refs = followedSideFirst(b, refs, limit, len(args) == 0, compileDeaths); len(refs) == 0 {
+			if compileDeaths {
+				return errors.New("the followed player dies in none of these rounds")
+			}
 			return errors.New("the followed player is in no round of the query")
 		}
 	}
-	if err := addRounds(b, refs, limit, len(args) == 0, cmd.ErrOrStderr()); err != nil {
+	deathsOf := ""
+	if compileDeaths {
+		deathsOf = compileFollow
+	}
+	if err := addRounds(b, refs, limit, len(args) == 0, deathsOf, cmd.ErrOrStderr()); err != nil {
 		return err
 	}
 
@@ -144,10 +178,15 @@ func runCompile(cmd *cobra.Command, args []string) error {
 	return nil
 }
 
-// parseRoundRefs reads "<archive>:<round>" arguments.
-func parseRoundRefs(args []string) ([]roundRef, error) {
+// parseRoundRefs reads "<archive>:<round>" arguments. With whole, an archive alone is one
+// too, with round 0.
+func parseRoundRefs(args []string, whole bool) ([]roundRef, error) {
 	var refs []roundRef
 	for _, a := range args {
+		if whole && isCSRaw2(a) {
+			refs = append(refs, roundRef{a, 0})
+			continue
+		}
 		i := strings.LastIndex(a, ":")
 		if i < 0 || !isCSRaw2(a[:i]) {
 			return nil, fmt.Errorf("%q is not <archive%s>:<round>", a, csraw.Ext)
@@ -159,6 +198,73 @@ func parseRoundRefs(args []string) ([]roundRef, error) {
 		refs = append(refs, roundRef{a[:i], n})
 	}
 	return refs, nil
+}
+
+// everyDeath puts in the place of an archive without a round the rounds in which the
+// player dies.
+func everyDeath(refs []roundRef, steamID string) ([]roundRef, error) {
+	var out []roundRef
+	for _, r := range refs {
+		if r.round != 0 {
+			out = append(out, r)
+			continue
+		}
+		m, err := openDeaths(r.path)
+		if err != nil {
+			return nil, err
+		}
+		for _, n := range deathRounds(m, steamID) {
+			out = append(out, roundRef{r.path, n})
+		}
+	}
+	if len(out) == 0 {
+		return nil, errors.New("the followed player does not die in these matches")
+	}
+	return out, nil
+}
+
+// scanDeaths finds the rounds in which a player dies, in every archive under dir. It reads
+// only the header and the kills.
+func scanDeaths(dir, mapName, steamID string) ([]roundquery.RoundRecord, error) {
+	paths, err := findArchives(dir)
+	if err != nil {
+		return nil, err
+	}
+
+	var hits []roundquery.RoundRecord
+	for _, path := range paths {
+		m, err := openDeaths(path)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "  skip %s: %v\n", filepath.Base(path), err)
+			continue
+		}
+		if m.Header.MatchType == compile.MatchType || mapName != "" && m.Header.Map != mapName {
+			continue
+		}
+		for _, n := range deathRounds(m, steamID) {
+			hits = append(hits, roundquery.RoundRecord{Path: path, Map: m.Header.Map, RoundNum: n})
+		}
+	}
+	return hits, nil
+}
+
+// openDeaths reads the header and the kills of an archive.
+func openDeaths(path string) (*csraw.Match, error) {
+	a, err := csraw.OpenFile(path, csraw.StreamKills)
+	if err != nil {
+		return nil, err
+	}
+	return a.Match()
+}
+
+func deathRounds(m *csraw.Match, steamID string) []int {
+	var out []int
+	for _, r := range m.Header.Rounds {
+		if compile.DeathTick(m, r.N, steamID) > 0 {
+			out = append(out, r.N)
+		}
+	}
+	return out
 }
 
 // pickRounds orders the rounds of a query so that the first ones come from as many
@@ -209,9 +315,10 @@ func pickRounds(hits []roundquery.RoundRecord, mapName string) ([]roundRef, erro
 // followedSideFirst puts the rounds the followed player plays as T before those played as
 // CT, each group in the order given, so that the ten of the compilation change sides
 // once. With pick (the rounds of a query) it first takes the first limit rounds that have
-// that player, of whichever side, and drops the rest. Without, a round that lacks the
+// that player (with deaths: in which that player dies), of whichever side, and drops the
+// rest. Without, a round that lacks the
 // player stays in the first group; addRounds says why it cannot be used.
-func followedSideFirst(b *compile.Builder, refs []roundRef, limit int, pick bool) []roundRef {
+func followedSideFirst(b *compile.Builder, refs []roundRef, limit int, pick, deaths bool) []roundRef {
 	ofPath := map[string][]roundRef{}
 	for _, r := range refs {
 		ofPath[r.path] = append(ofPath[r.path], r)
@@ -228,7 +335,9 @@ func followedSideFirst(b *compile.Builder, refs []roundRef, limit int, pick bool
 			known[r.path] = true
 			if m, err := loadCSRaw2(r.path); err == nil {
 				for _, o := range ofPath[r.path] {
-					side[o], _ = b.SideOf(compile.Clip{Match: m, Round: o.round})
+					if !pick || !deaths || compile.DeathTick(m, o.round, compileFollow) > 0 {
+						side[o], _ = b.SideOf(compile.Clip{Match: m, Round: o.round})
+					}
 				}
 			}
 		}
@@ -242,8 +351,9 @@ func followedSideFirst(b *compile.Builder, refs []roundRef, limit int, pick bool
 }
 
 // addRounds adds the rounds to the compilation until it has limit clips. With skip, a
-// round that cannot be used is named on w and left out; without, it is an error.
-func addRounds(b *compile.Builder, refs []roundRef, limit int, skip bool, w io.Writer) error {
+// round that cannot be used is named on w and left out; without, it is an error. With
+// deathsOf, a SteamID64, the clips are that player's deaths.
+func addRounds(b *compile.Builder, refs []roundRef, limit int, skip bool, deathsOf string, w io.Writer) error {
 	var (
 		m    *csraw.Match
 		open string
@@ -263,7 +373,15 @@ func addRounds(b *compile.Builder, refs []roundRef, limit int, skip bool, w io.W
 			}
 		}
 		if err == nil {
-			err = b.Add(compile.Clip{Match: m, Label: label, Round: r.round})
+			c := compile.Clip{Match: m, Label: label, Round: r.round}
+			if deathsOf != "" {
+				c.At = compile.DeathTick(m, r.round, deathsOf)
+			}
+			if deathsOf != "" && c.At == 0 {
+				err = errors.New("the followed player does not die in it")
+			} else {
+				err = b.Add(c)
+			}
 		}
 		if err != nil {
 			err = fmt.Errorf("round %d of %s cannot be used: %w", r.round, label, err)

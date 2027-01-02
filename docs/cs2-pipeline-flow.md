@@ -644,7 +644,7 @@ found already made) gets neither line.
 ## Side Step — Compile Rounds
 
 **Binary:** `go-cs-metrics`
-**Command:** `go-cs-metrics compile --out <file.csraw2.tar> (--dir <dir> --query <expression> | <archive.csraw2.tar>:<round>...)`
+**Command:** `go-cs-metrics compile --out <file.csraw2.tar> (--dir <dir> --query <expression> | <archive.csraw2.tar>:<round>...)`, or `--follow <SteamID64> --deaths` with archives or `--dir`
 
 Joins rounds of several matches of one map into a new archive, for `hydrate` or the
 round viewer. Nothing else of the pipeline reads it.
@@ -662,7 +662,9 @@ names and account ids. `parse` and `replay` refuse an archive whose `match_type`
 `compiled`, and `query` skips it. With `--follow <SteamID64>` the player with that id is on
 slot 0 in every clip and named `YOU`, with that player's side on slots 1-4 and the other on
 slots 5-9, so the slots change sides between the clips played as T (first) and those played
-as CT; the id itself is not written. Flags: `compile` in the README.
+as CT; the id itself is not written. With `--deaths` a clip begins in the middle of its
+round: what came before (deaths, plant, smokes, fires) is written again inside the clip's
+freeze time, so kills before `freeze_end_tick` are copies of earlier ones. Flags: `compile` in the README.
 
 ---
 

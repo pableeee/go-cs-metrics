@@ -15,10 +15,12 @@ type splice struct {
 	src   *csraw.Match
 	a, z  int32 // window of the source, z excluded
 	shift int32
+	start int32 // the clip's first tick; before a+shift when the past is told again
 	round int16
 	slots map[uint8]uint8
 
 	projectiles, infernos map[uint32]uint32
+	over                  map[uint32]int32 // source tick from which a grenade is not shown
 }
 
 // at moves a row into the compilation. False: it is outside the window.
@@ -93,6 +95,22 @@ func take[T any](dst *[]T, src []T, fix func(*T) bool) {
 	}
 }
 
+// kill fixes the players, weapons and places of a kill.
+func (s *splice) kill(r *csraw.Kill) bool {
+	if !s.who(&r.VictimSlot) {
+		return false
+	}
+	s.maybe(&r.KillerSlot)
+	s.maybe(&r.AssisterSlot)
+	s.maybe(&r.AssistedFlashAttackerSlot)
+	s.weapon(&r.WeaponID)
+	s.weapon(&r.KillerActiveWeaponID)
+	s.weapon(&r.VictimActiveWeaponID)
+	s.place(&r.KillerPlaceID)
+	s.place(&r.VictimPlaceID)
+	return true
+}
+
 func (s *splice) copy() {
 	o, m := s.b.out, s.src
 
@@ -112,18 +130,7 @@ func (s *splice) copy() {
 		return true
 	})
 	take(&o.Kills, m.Kills, func(r *csraw.Kill) bool {
-		if !s.at(&r.Tick, &r.Round) || !s.who(&r.VictimSlot) {
-			return false
-		}
-		s.maybe(&r.KillerSlot)
-		s.maybe(&r.AssisterSlot)
-		s.maybe(&r.AssistedFlashAttackerSlot)
-		s.weapon(&r.WeaponID)
-		s.weapon(&r.KillerActiveWeaponID)
-		s.weapon(&r.VictimActiveWeaponID)
-		s.place(&r.KillerPlaceID)
-		s.place(&r.VictimPlaceID)
-		return true
+		return s.at(&r.Tick, &r.Round) && s.kill(r)
 	})
 	take(&o.Damages, m.Damages, func(r *csraw.Damage) bool {
 		if !s.at(&r.Tick, &r.Round) || !s.who(&r.VictimSlot) {
@@ -165,7 +172,7 @@ func (s *splice) copy() {
 		return true
 	})
 	take(&o.ProjectileSamples, m.ProjectileSamples, func(r *csraw.ProjectileSample) bool {
-		if !s.at(&r.Tick, &r.Round) {
+		if t, ok := s.over[r.ProjectileID]; ok && r.Tick >= t || !s.at(&r.Tick, &r.Round) {
 			return false
 		}
 		s.maybe(&r.OwnerSlot)
@@ -261,10 +268,9 @@ type held struct {
 // stock writes what the players own when the clip begins. In a match that follows from
 // the rounds before; here those are of other players. Every item held at the freeze end
 // is picked up at the clip's first tick, unless the clip shows it being bought, and so is
-// the bomb.
-func (s *splice) stock(r *csraw.Round) {
-	o := s.b.out
-	start, freezeEnd := s.a+s.shift, int32(r.FreezeEndTick)+s.shift
+// the bomb. Who is dead before the freeze end picks up what they died with.
+func (s *splice) stock(freezeEnd int32) {
+	o, start := s.b.out, s.start
 
 	items := map[held]int{}
 	for i := range o.Inventory {
@@ -279,6 +285,12 @@ func (s *splice) stock(r *csraw.Round) {
 				Tick: freezeEnd, Round: s.round, PlayerSlot: h.slot, Reason: csraw.InventoryFreezeEnd,
 				WeaponID: s.b.weaponID(h.name), Count: uint8(items[h]),
 			})
+		}
+	}
+
+	for i := range o.Inventory {
+		if v := &o.Inventory[i]; v.Round == s.round && v.Reason == csraw.InventoryDeath && v.Tick < freezeEnd {
+			items[held{v.PlayerSlot, o.Header.Weapon(v.WeaponID)}] = int(v.Count)
 		}
 	}
 

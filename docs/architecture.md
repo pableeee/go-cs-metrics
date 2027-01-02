@@ -58,7 +58,7 @@ go-cs-metrics/
     │   ├── death_queries.go         # `deaths` command aggregations over player_death_events (by phase/weapon/distance/map)
     │   └── storage_test.go          # round-trip tests against :memory:
     ├── roundquery/                  # CEL-based round filter + 2D viewer record builder over csraw.Match
-    ├── compile/                     # joins rounds of several csraw.Match values: made-up players, new ticks and ids
+    ├── compile/                     # joins rounds of several csraw.Match values: made-up players, new ticks and ids; cut.go begins a clip in the middle of a round
     └── report/
         ├── report.go                # terminal table formatting
         └── deaths.go                # `deaths` command tables + phase/distance ordering
@@ -568,6 +568,7 @@ csmetrics vrs-sync [--year <years>] [--force] [--vrs-db <file>]
 csmetrics backtest-dataset --spec <file> [--out <file>] [--window <days>] [--quorum <N>]
 csmetrics hydrate <recording.dem|archive.csraw2.tar> [--recording <file>] (--out <file> | --install | --check)
 csmetrics compile --out <file.csraw2.tar> (--dir <dir> --query '<cel-expression>' [--map <map>] | <archive>:<round>...) [--follow <steamid64>]
+csmetrics compile --out <file.csraw2.tar> --follow <steamid64> --deaths (--dir <dir> [--map <map>] | <archive>[:<round>]...) [--before <s>] [--after <s>]
 ```
 
 See **[docs/query-command.md](query-command.md)** for the full variable reference, CEL syntax guide, and worked examples for all major use cases.
