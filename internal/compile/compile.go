@@ -238,20 +238,22 @@ func (b *Builder) Add(c Clip) error {
 		Winner: r.Winner, WinReason: r.WinReason, Phase: "regulation",
 		TScoreAfter: b.score["T"], CTScoreAfter: b.score["CT"],
 	}
-	if p := int32(r.BombPlantTick); p > 0 && p <= end {
+	if p := int32(r.BombPlantTick); p >= a && p <= end {
 		nr.BombPlantTick = int(p + s.shift)
 	}
-	if k := int32(r.FirstKillTick); k > 0 && k <= end {
+	if k := int32(r.FirstKillTick); k >= a && k <= end {
 		nr.FirstKillTick = int(k + s.shift)
 	}
-	if cut { // what is told again has another tick
+	if cut { // what is told again has another tick; the rows after the end are not the round's
 		for i := len(b.out.BombActions) - 1; i >= 0 && b.out.BombActions[i].Round == s.round; i-- {
-			if v := &b.out.BombActions[i]; v.Action == csraw.BombActionPlantComplete {
+			if v := &b.out.BombActions[i]; v.Action == csraw.BombActionPlantComplete && int(v.Tick) <= nr.EndTick {
 				nr.BombPlantTick = int(v.Tick)
 			}
 		}
 		for i := len(b.out.Kills) - 1; i >= 0 && b.out.Kills[i].Round == s.round; i-- {
-			nr.FirstKillTick = int(b.out.Kills[i].Tick)
+			if t := int(b.out.Kills[i].Tick); t <= nr.EndTick {
+				nr.FirstKillTick = t
+			}
 		}
 	}
 	for i := uint8(0); i < 2*perSide; i++ {

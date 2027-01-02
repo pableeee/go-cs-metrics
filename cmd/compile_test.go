@@ -54,6 +54,18 @@ func TestLoadRefusesCompilation(t *testing.T) {
 	}
 }
 
+func TestFlagsThatDoNothingAreRefused(t *testing.T) {
+	given := func(name string) func(string) bool { return func(s string) bool { return s == name } }
+	for name, deaths := range map[string]bool{"before": false, "after": false, "after-plant": true} {
+		if checkDeathFlags(given(name), deaths) == nil {
+			t.Errorf("--%s was taken with deaths=%v", name, deaths)
+		}
+		if err := checkDeathFlags(given(name), !deaths); err != nil {
+			t.Error(err)
+		}
+	}
+}
+
 // A limited query has clips of both sides of the followed player, T first.
 func TestFollowedSideFirst(t *testing.T) {
 	dir := t.TempDir()
@@ -99,11 +111,18 @@ func TestFollowedSideFirst(t *testing.T) {
 	if got, err := parseRoundRefs([]string{a, b + ":2"}, true); err != nil || !reflect.DeepEqual(got, []roundRef{{a, 0}, {b, 2}}) {
 		t.Errorf("an archive alone: %v, %v", got, err)
 	}
-	if _, err := everyDeath([]roundRef{{a, 0}}, "me"); err == nil {
+	if _, _, err := everyDeath([]roundRef{{a, 0}}, "me", 30); err == nil {
 		t.Error("a match without a death gives no error")
 	}
-	if got, err := everyDeath([]roundRef{{d, 0}, {a, 1}}, "me"); err != nil || !reflect.DeepEqual(got, []roundRef{{d, 2}, {d, 3}, {a, 1}}) {
+	if got, left, err := everyDeath([]roundRef{{d, 0}, {a, 1}}, "me", 30); err != nil || left != 0 || !reflect.DeepEqual(got, []roundRef{{d, 2}, {d, 3}, {a, 1}}) {
 		t.Errorf("every death: %v, %v", got, err)
+	}
+	// Too many deaths: a round that was named stays, the others fill the rest.
+	if got, left, err := everyDeath([]roundRef{{d, 0}, {a, 1}}, "me", 2); err != nil || left != 1 || !reflect.DeepEqual(got, []roundRef{{d, 2}, {a, 1}}) {
+		t.Errorf("more deaths than fit: %v, %d left, %v", got, left, err)
+	}
+	if _, _, err := everyDeath([]roundRef{{a, 1}, {d, 2}}, "me", 1); err == nil {
+		t.Error("more named rounds than fit were taken")
 	}
 	if got, err := scanDeaths(dir, "de_x", "me"); err != nil || len(got) != 2 || got[1].Path != d || got[1].RoundNum != 3 {
 		t.Errorf("deaths of a directory: %v, %v", got, err)

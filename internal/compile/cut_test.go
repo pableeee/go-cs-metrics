@@ -1,6 +1,7 @@
 package compile
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/pableeee/csraw"
@@ -153,6 +154,25 @@ func TestClipBeginsInTheMiddleOfARound(t *testing.T) {
 	}
 }
 
+// What comes after the end of a clip, in its tail, is not the round's.
+func TestPlantInTheTailIsNotTheRounds(t *testing.T) {
+	src := testMatch("a", 0, "2.9.0") // slot 0 dies at 2000, the header has a plant at 3000
+	src.Header.Rounds[0].BombPlantTick = 2100
+	src.BombActions = []csraw.BombAction{{Tick: 2100, Round: 1, Action: csraw.BombActionPlantComplete, PlayerSlot: 3}}
+	o := Options{LeadSeconds: 3, BeforeSeconds: 5, AfterSeconds: 1, Follow: "1000"}
+
+	m := build(t, o, Clip{Match: src, Round: 1, At: 2000}).Match
+	if r := m.Header.Rounds[0]; len(m.BombActions) != 1 || r.BombPlantTick != 0 || r.FirstKillTick == 0 {
+		t.Errorf("rows %+v, round %+v", m.BombActions, r)
+	}
+
+	// A plant before the cut that only the header has gives no tick outside the clip.
+	src.Header.Rounds[0].BombPlantTick, src.BombActions = 1100, nil
+	if r := build(t, o, Clip{Match: src, Round: 1, At: 2000}).Match.Header.Rounds[0]; r.BombPlantTick != 0 {
+		t.Errorf("round %+v", r)
+	}
+}
+
 func TestClipNearTheFreezeEndIsNotCut(t *testing.T) {
 	o := Options{LeadSeconds: 3, BeforeSeconds: 20, AfterSeconds: 1, Follow: "1000"}
 	r := build(t, o, Clip{Match: testMatch("a", 0, "2.9.0"), Round: 1, At: 2000}).Match.Header.Rounds[0]
@@ -182,8 +202,25 @@ func TestInventoryAt(t *testing.T) {
 	m.WeaponFires = []csraw.WeaponFire{{Tick: 1600, ShooterSlot: 3, WeaponID: 6}, {Tick: 1700, ShooterSlot: 3, WeaponID: 2, ClipAmmoAfter: 12}}
 	snap(3000, csraw.InventoryDeath, 1, 2, 5)
 
+	// The Glock is not seen before the cut; its next shot tells. The AK is reloaded in the hands.
+	m.WeaponFires = append(m.WeaponFires, csraw.WeaponFire{Tick: 2200, ShooterSlot: 3, WeaponID: 4, ClipAmmoAfter: 17})
+	m.Inventory = slices.DeleteFunc(m.Inventory, func(v csraw.InventoryItem) bool { return v.WeaponID == 4 })
+	m.ItemPickups = append(m.ItemPickups, csraw.ItemPickup{Tick: 1400, PlayerSlot: 3, ItemID: 4})
+	m.PlayerSamples = []csraw.PlayerSample{{Tick: 1900, PlayerSlot: 3, ActiveWeaponID: 2, ClipAmmo: 30}, {Tick: 2000, PlayerSlot: 3, ActiveWeaponID: 2, ClipAmmo: 29}}
+
 	items, clips := inventoryAt(m, 3, 1000, 2000, 6000)
-	if len(items) != 3 || items[1] != 1 || items[2] != 1 || items[4] != 1 || clips[2] != 12 {
+	if len(items) != 3 || items[1] != 1 || items[2] != 1 || items[4] != 1 || clips[2] != 30 || clips[4] != 18 {
 		t.Errorf("items %v, magazines %v", items, clips)
+	}
+
+	// Without a sample or a shot, the next snapshot tells.
+	m.PlayerSamples, m.WeaponFires = nil, m.WeaponFires[:1]
+	for i := range m.Inventory {
+		if v := &m.Inventory[i]; v.Tick == 3000 && v.WeaponID == 2 {
+			v.ClipAmmo = 21
+		}
+	}
+	if _, clips := inventoryAt(m, 3, 1000, 2000, 6000); clips[2] != 21 {
+		t.Errorf("magazines %v", clips)
 	}
 }

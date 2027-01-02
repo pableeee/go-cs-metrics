@@ -103,6 +103,9 @@ func runCompile(cmd *cobra.Command, args []string) error {
 	if compileDeaths && compileFollow == "" {
 		return errors.New("--deaths needs --follow with the player's SteamID64")
 	}
+	if err := checkDeathFlags(cmd.Flags().Changed, compileDeaths); err != nil {
+		return err
+	}
 
 	b, err := compile.New(compile.Options{
 		LeadSeconds: compileLead, AfterPlantSeconds: compileAfterPlant, Follow: compileFollow,
@@ -122,13 +125,20 @@ func runCompile(cmd *cobra.Command, args []string) error {
 		if refs, err = parseRoundRefs(args, compileDeaths); err != nil {
 			return err
 		}
-		if refs, err = everyDeath(refs, compileFollow); err != nil {
+		room := compile.MaxClips
+		if compileDeaths && cmd.Flags().Changed("limit") {
+			if room = compileLimit; room < 1 || room > compile.MaxClips {
+				return fmt.Errorf("--limit must be from 1 to %d", compile.MaxClips)
+			}
+		}
+		var left int
+		if refs, left, err = everyDeath(refs, compileFollow, room); err != nil {
 			return err
 		}
-		limit = len(refs)
-		if len(refs) > compile.MaxClips {
-			return fmt.Errorf("a compilation holds at most %d rounds", compile.MaxClips)
+		if left > 0 {
+			fmt.Fprintf(cmd.ErrOrStderr(), "  %d more deaths left out: the compilation holds %d\n", left, room)
 		}
+		limit = len(refs)
 	case compileDir == "" || compileQuery == "" && !compileDeaths:
 		return errors.New("name the rounds as <archive>:<round>, or give --dir and --query")
 	default:
@@ -178,6 +188,19 @@ func runCompile(cmd *cobra.Command, args []string) error {
 	return nil
 }
 
+// checkDeathFlags refuses the flags that would do nothing.
+func checkDeathFlags(given func(string) bool, deaths bool) error {
+	switch {
+	case !deaths && given("before"):
+		return errors.New("--before needs --deaths")
+	case !deaths && given("after"):
+		return errors.New("--after needs --deaths")
+	case deaths && given("after-plant"):
+		return errors.New("--after-plant does nothing with --deaths: use --after")
+	}
+	return nil
+}
+
 // parseRoundRefs reads "<archive>:<round>" arguments. With whole, an archive alone is one
 // too, with round 0.
 func parseRoundRefs(args []string, whole bool) ([]roundRef, error) {
@@ -201,9 +224,17 @@ func parseRoundRefs(args []string, whole bool) ([]roundRef, error) {
 }
 
 // everyDeath puts in the place of an archive without a round the rounds in which the
-// player dies.
-func everyDeath(refs []roundRef, steamID string) ([]roundRef, error) {
-	var out []roundRef
+// player dies. The result has at most room rounds: those named one by one all stay, the
+// others fill the rest in order, and left is how many had no place.
+func everyDeath(refs []roundRef, steamID string, room int) (out []roundRef, left int, err error) {
+	for _, r := range refs {
+		if r.round != 0 {
+			room--
+		}
+	}
+	if room < 0 {
+		return nil, 0, fmt.Errorf("these are %d rounds too many for a compilation", -room)
+	}
 	for _, r := range refs {
 		if r.round != 0 {
 			out = append(out, r)
@@ -211,16 +242,21 @@ func everyDeath(refs []roundRef, steamID string) ([]roundRef, error) {
 		}
 		m, err := openDeaths(r.path)
 		if err != nil {
-			return nil, err
+			return nil, 0, err
 		}
 		for _, n := range deathRounds(m, steamID) {
+			if room == 0 {
+				left++
+				continue
+			}
+			room--
 			out = append(out, roundRef{r.path, n})
 		}
 	}
 	if len(out) == 0 {
-		return nil, errors.New("the followed player does not die in these matches")
+		return nil, 0, errors.New("the followed player does not die in these matches")
 	}
-	return out, nil
+	return out, left, nil
 }
 
 // scanDeaths finds the rounds in which a player dies, in every archive under dir. It reads

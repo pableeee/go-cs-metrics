@@ -1077,8 +1077,8 @@ Join rounds of several matches, all on one map, into one new `.csraw2.tar` archi
 | `--lead` | `3` | Seconds of freeze time before each clip, at least 2. A clip that begins in the middle of a round stands still that long |
 | `--after-plant` | `10` | Seconds to show after the bomb plant; `0` shows the whole round |
 | `--follow` | *(none)* | SteamID64 of a player to follow through clips of that player's own matches: always the first player, named `YOU` |
-| `--deaths` | `false` | Every clip is a death of the `--follow` player instead of a whole round. An archive named without a round gives every death in it, and `--dir` needs no `--query` |
-| `--before`, `--after` | `10`, `3` | With `--deaths`: seconds to show before and after each death |
+| `--deaths` | `false` | Every clip is a death of the `--follow` player instead of a whole round. An archive named without a round gives every death in it, up to 30 clips in all (or `--limit`, if given); the output says how many were left out, and `--dir` needs no `--query` |
+| `--before`, `--after` | `10`, `3` | Only with `--deaths`: seconds to show before and after each death |
 | `--force` | `false` | Write over an existing `--out` file |
 
 **Example:**

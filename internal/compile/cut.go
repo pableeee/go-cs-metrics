@@ -239,10 +239,20 @@ func (s *splice) stageItems(r *csraw.Round, play, deathTick int32, slots []uint8
 // rounds in each magazine: the last snapshot before it, and what was picked up, dropped
 // and thrown since. Not every swap has a row, so the next snapshot corrects that: what it
 // has was there unless it was picked up after the tick, and what it lacks was not there
-// unless it was dropped, thrown or swapped after it. The round is from its freeze end, the
+// unless it was dropped, thrown or swapped after it. The magazine is the last one seen
+// since the gun was picked up, in a snapshot, a shot or a sample with the gun in the
+// hands; of a gun not seen by then, what its next shot or the next snapshot tells. The round is from its freeze end, the
 // tick from, to the tick end.
 func inventoryAt(m *csraw.Match, slot uint8, from, tick, end int32) (items, clips map[uint8]uint8) {
 	items, clips = map[uint8]uint8{}, map[uint8]uint8{}
+
+	// seen is when each magazine in clips was seen.
+	seen := map[uint8]int32{}
+	look := func(id, ammo uint8, at int32) {
+		if t, ok := seen[id]; !ok || at >= t {
+			clips[id], seen[id] = ammo, at
+		}
+	}
 
 	prev, next := int32(-1), int32(-1)
 	for i := range m.Inventory {
@@ -257,7 +267,8 @@ func inventoryAt(m *csraw.Match, slot uint8, from, tick, end int32) (items, clip
 	}
 	for i := range m.Inventory {
 		if v := &m.Inventory[i]; v.PlayerSlot == slot && v.Tick == prev {
-			items[v.WeaponID], clips[v.WeaponID] = max(v.Count, 1), v.ClipAmmo
+			items[v.WeaponID] = max(v.Count, 1)
+			look(v.WeaponID, v.ClipAmmo, prev)
 		}
 	}
 	since := max(prev, from)
@@ -271,6 +282,14 @@ func inventoryAt(m *csraw.Match, slot uint8, from, tick, end int32) (items, clip
 	kind := func(id uint8) gunKind { return gunKindOf(m.Header.Weapon(id)) }
 	later, left := map[uint8]bool{}, map[uint8]bool{} // picked up and gone after the tick
 	swapped := map[gunKind]bool{}
+	for i := range m.PlayerSamples {
+		v := &m.PlayerSamples[i]
+		// 0 in a sample can also mean that it was not recorded; the last shot says empty.
+		if v.PlayerSlot == slot && v.Tick >= from && v.Tick < tick && v.ClipAmmo > 0 && kind(v.ActiveWeaponID) != notAGun {
+			look(v.ActiveWeaponID, v.ClipAmmo, v.Tick)
+		}
+	}
+	shot := map[uint8]*csraw.WeaponFire{} // the first one after the tick
 	for i := range m.ItemPickups {
 		v := &m.ItemPickups[i]
 		switch {
@@ -296,11 +315,14 @@ func inventoryAt(m *csraw.Match, slot uint8, from, tick, end int32) (items, clip
 		switch {
 		case v.ShooterSlot != slot || v.Tick <= since:
 		case v.Tick >= tick:
+			if f := shot[v.WeaponID]; kind(v.WeaponID) != notAGun && v.Tick <= end && (f == nil || v.Tick < f.Tick) {
+				shot[v.WeaponID] = v
+			}
 			left[v.WeaponID] = left[v.WeaponID] || grenade && v.Tick <= next
 		case grenade:
 			changes = append(changes, change{v.Tick, v.WeaponID, false})
 		default:
-			clips[v.WeaponID] = v.ClipAmmoAfter
+			look(v.WeaponID, v.ClipAmmoAfter, v.Tick)
 		}
 	}
 	// A swap drops the old weapon and takes the new one in the same tick.
@@ -325,9 +347,19 @@ func inventoryAt(m *csraw.Match, slot uint8, from, tick, end int32) (items, clip
 				}
 			}
 			items[c.id] = 1
+			if t, ok := seen[c.id]; ok && t < c.tick { // that was another gun of the same name
+				delete(clips, c.id)
+				delete(seen, c.id)
+			}
 		}
 	}
 
+	// The next shot is a guess if the gun is picked up or reloaded in between.
+	for id, f := range shot {
+		if _, ok := seen[id]; !ok && !later[id] {
+			clips[id] = f.ClipAmmoAfter + 1
+		}
+	}
 	if next < 0 {
 		return items, clips
 	}
@@ -335,6 +367,9 @@ func inventoryAt(m *csraw.Match, slot uint8, from, tick, end int32) (items, clip
 	for i := range m.Inventory {
 		if v := &m.Inventory[i]; v.PlayerSlot == slot && v.Tick == next {
 			has[v.WeaponID] = max(v.Count, 1)
+			if _, ok := clips[v.WeaponID]; !ok && !later[v.WeaponID] {
+				clips[v.WeaponID] = v.ClipAmmo
+			}
 		}
 	}
 	for id, n := range has {
@@ -391,6 +426,11 @@ func isGrenade(name string) bool {
 func (s *splice) stageGrenades(from, told, play int32) {
 	o, m := s.b.out, s.src
 
+	every := int32(1) // ticks between two samples of a grenade
+	if hz := m.Header.Sampling.ProjectileHz; hz > 0 {
+		every = max(1, int32(m.Header.Tickrate)/int32(hz))
+	}
+
 	popped := map[uint32]*csraw.GrenadeDetonate{}
 	for i := range m.GrenadeDetonations {
 		v := &m.GrenadeDetonations[i]
@@ -442,7 +482,7 @@ func (s *splice) stageGrenades(from, told, play int32) {
 			s.projectile(&pop.ProjectileID)
 			o.GrenadeDetonations = append(o.GrenadeDetonations, pop)
 
-			for t := told; t < play; t += 2 {
+			for t := told; t < play; t += every {
 				v := *w
 				v.Tick, v.Round = t, s.round
 				v.PosX, v.PosY, v.PosZ, v.VelX, v.VelY, v.VelZ = d.PosX, d.PosY, d.PosZ, 0, 0, 0
