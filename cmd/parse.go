@@ -148,7 +148,7 @@ func loadAndBridge(path, matchType, tier string) (raw *model.RawMatch, quickHash
 			return nil, "", fmt.Errorf("read archive: %w", err)
 		}
 	} else {
-		m, err = parserv2.ParseDemoV2(path, tier, matchType)
+		m, err = parserv2.ParseDemoV2(path, tier, matchType, parserv2.WithoutSounds()) // the metrics use no sounds
 		if err != nil {
 			return nil, "", err
 		}

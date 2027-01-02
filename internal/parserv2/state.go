@@ -55,9 +55,11 @@ type state struct {
 	nextWeapon uint8
 
 	// Sounds (schema 2.9.0, sounds.go): the name of every hash stored so
-	// far, "" when unknown; noSounds leaves the stream empty.
+	// far, "" when unknown; noSounds leaves the stream empty; soundSeen says
+	// that the recording carried a sound message.
 	soundNames map[uint32]string
 	noSounds   bool
+	soundSeen  bool
 
 	// Place table. Valve place names (m_szLastPlaceName) are interned to
 	// uint8 ids starting at 1; 0 is reserved for "unknown". (Schema 2.5.0)

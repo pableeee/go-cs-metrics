@@ -99,6 +99,7 @@ func TestAddSound(t *testing.T) {
 
 	s := newState()
 	s.roundNumber = 3
+	s.soundSeen = true
 
 	step := soundHash("T_Concrete.StepLeft")
 	s.addSound(100, step, "", 2, 10.4, -20.6, 64, csraw.SoundSourceEvent)
@@ -138,8 +139,33 @@ func TestAddSound(t *testing.T) {
 	}
 }
 
+// A recording that carries no sound message does not say that it was silent.
+func TestNoSoundMessages(t *testing.T) {
+	s := newState()
+	s.finishSounds()
+
+	if s.match.Header.SoundsRecorded {
+		t.Error("the header says that sounds were recorded")
+	}
+}
+
+func TestLeftTheHand(t *testing.T) {
+	for class, want := range map[string]bool{
+		"CSmokeGrenadeProjectile": true,
+		"CDecoyProjectile":        true,
+		"CInferno":                true,
+		"CSmokeGrenade":           false, // in the hand
+		"CAK47":                   false,
+	} {
+		if got := leftTheHand(class); got != want {
+			t.Errorf("leftTheHand(%q) = %v, want %v", class, got, want)
+		}
+	}
+}
+
 func TestWithoutSounds(t *testing.T) {
 	s := newState()
+	s.soundSeen = true
 	WithoutSounds()(s)
 	s.finishSounds()
 

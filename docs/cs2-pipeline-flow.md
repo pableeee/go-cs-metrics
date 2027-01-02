@@ -335,7 +335,9 @@ molotov/incendiary, and populated the in-smoke / in-flames sample flags.
 Schema 2.9.0 added `sounds` and `sound_names`: every positional sound the
 recording carries (steps, jumps and landings, reload stages, zoom, pickups,
 grenade bounces, doors, falling objects) with its tick, place, emitting
-player and the hash of its name, and `header.sounds_recorded`. Shots stay in
+player (-1 when none: objects, grenades in flight, fires) and the hash of its
+name, and `header.sounds_recorded` (not set when the recording carries no
+sound message, such as a cut demo). Shots stay in
 `weapon_fires`; voice lines, ambience, music and interface sounds are left
 out; how far a sound carries is not stored. The names come from a list
 inside the binary (`internal/parserv2/sound_names.txt`), taken once from the

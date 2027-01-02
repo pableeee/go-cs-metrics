@@ -197,9 +197,18 @@ const (
 	soundPlayerHeight = 72.0
 )
 
+// leftTheHand reports whether an entity of this class is on its own although
+// it names a player as its owner: a thrown grenade and the fire it starts name
+// who threw it. What they sound like (a bounce, an explosion, the shots of a
+// decoy) is not a sound of that player, who is somewhere else.
+func leftTheHand(class string) bool {
+	return strings.HasSuffix(class, "Projectile") || class == "CInferno"
+}
+
 // soundSlot is the player a sound comes from: the player whose pawn the
 // entity is, or who holds it. Entity 0 is the world and -1 is no entity: a
-// sound of the map, of an object or of a weapon lying on the ground.
+// sound of the map, of an object or of a weapon lying on the ground. A grenade
+// in flight and a fire have no player either (leftTheHand).
 //
 // A sound can name an entity the recording has not described yet, or that
 // has no holder yet: the weapon or the armor a player is buying or picking
@@ -226,6 +235,10 @@ func (s *state) soundSlot(p demoinfocs.Parser, entity int, x, y, z float32) int8
 	}
 
 	if ent := gs.Entities()[entity]; ent != nil {
+		if leftTheHand(ent.ServerClass().Name()) {
+			return csraw.SoundNoPlayer
+		}
+
 		if owner, ok := ent.PropertyValue("m_hOwnerEntity"); ok {
 			if h := owner.Handle(); h != constants.InvalidEntityHandleSource2 {
 				if pl := gs.Participants().FindByPawnHandle(h); pl != nil {
@@ -274,6 +287,8 @@ func (s *state) soundPlayer(pl *common.Player) int8 {
 
 func (s *state) registerSoundHandlers(p demoinfocs.Parser) {
 	p.RegisterNetMessageHandler(func(m *msg.CMsgSosStartSoundEvent) {
+		s.soundSeen = true
+
 		if s.roundNumber == 0 {
 			return
 		}
@@ -288,6 +303,8 @@ func (s *state) registerSoundHandlers(p demoinfocs.Parser) {
 	})
 
 	p.RegisterNetMessageHandler(func(m *msg.CCSUsrMsg_WeaponSound) {
+		s.soundSeen = true
+
 		if s.roundNumber == 0 || m.GetSound() == "" {
 			return
 		}
@@ -302,9 +319,11 @@ func (s *state) registerSoundHandlers(p demoinfocs.Parser) {
 	})
 }
 
-// finishSounds writes the name table of the sounds that were stored.
+// finishSounds writes the name table of the sounds that were stored. A
+// recording without a single sound message had them taken out (a cut demo, for
+// one): its header does not say that sounds were recorded.
 func (s *state) finishSounds() {
-	if s.noSounds {
+	if s.noSounds || !s.soundSeen {
 		return
 	}
 
