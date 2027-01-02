@@ -361,7 +361,7 @@ func (s *state) onRoundEnd(p demoinfocs.Parser, e events.RoundEnd) {
 	// bridge uses this to gate per-round inclusion (e.g. RoundsPlayed) so a
 	// mid-round disconnect's stale samples don't credit the player with a
 	// round they didn't finish. (Schema 2.2.0)
-	playing := gs.Participants().Playing()
+	playing := playingInOrder(gs)
 	playersAtEnd := make([]uint8, 0, len(playing))
 	for _, pl := range playing {
 		if pl == nil || pl.SteamID64 == 0 {
@@ -787,7 +787,7 @@ func (s *state) onFrameDone(p demoinfocs.Parser) {
 	}
 
 	tick := p.GameState().IngameTick()
-	players := p.GameState().Participants().Playing()
+	players := playingInOrder(p.GameState())
 
 	// Fires, then the grenade links of this frame's damage rows, then the
 	// samples (whose in-flames flag needs the fires).
@@ -892,7 +892,16 @@ func (s *state) emitPlayerSamples(tick int, players []*common.Player) {
 }
 
 func (s *state) emitProjectileSamples(p demoinfocs.Parser, tick int) {
-	for _, gp := range p.GameState().GrenadeProjectiles() {
+	// By entity id, so that the rows of one tick come in the same order on every run (the
+	// parser keeps the projectiles in a map).
+	flying := p.GameState().GrenadeProjectiles()
+	ids := make([]int, 0, len(flying))
+	for id := range flying {
+		ids = append(ids, id)
+	}
+	sort.Ints(ids)
+	for _, id := range ids {
+		gp := flying[id]
 		if gp == nil {
 			continue
 		}
@@ -1138,7 +1147,7 @@ func controllerInt(pl *common.Player, prop string) int {
 // refreshPlayerMeta copies the latest non-zero rank fields of every playing
 // player into their header row (slot == index into Header.Players).
 func (s *state) refreshPlayerMeta(p demoinfocs.Parser) {
-	for _, pl := range p.GameState().Participants().Playing() {
+	for _, pl := range playingInOrder(p.GameState()) {
 		slot, ok := s.slotFor(pl)
 		if !ok || int(slot) >= len(s.match.Header.Players) {
 			continue
@@ -1178,7 +1187,7 @@ func (s *state) snapshotAlive(p demoinfocs.Parser, reason uint8, tick int) {
 	if s.roundNumber == 0 {
 		return
 	}
-	for _, pl := range p.GameState().Participants().Playing() {
+	for _, pl := range playingInOrder(p.GameState()) {
 		if pl == nil || pl.SteamID64 == 0 || !pl.IsAlive() {
 			continue
 		}
@@ -1210,7 +1219,15 @@ func (s *state) snapshotInventory(pl *common.Player, slot uint8, reason uint8, t
 			ClipAmmo:    clampUint8(clip),
 		})
 	}
-	for _, w := range pl.Inventory {
+	// By entity id: a weapon gets its weapon_id the first time it is seen, so the order
+	// the items are visited in decides the ids, and a map is ranged over in no fixed order.
+	held := make([]int, 0, len(pl.Inventory))
+	for id := range pl.Inventory {
+		held = append(held, id)
+	}
+	sort.Ints(held)
+	for _, id := range held {
+		w := pl.Inventory[id]
 		if w == nil || w.Type == common.EqUnknown {
 			continue
 		}
@@ -1296,3 +1313,28 @@ func tickOffset(tick, lastTick int) uint8 {
 	return uint8(d)
 }
 
+
+// playingInOrder returns the playing participants ordered by SteamID64, then by user id.
+// The parser keeps them in a map and hands them out in no fixed order; a player gets its
+// slot the first time it is seen and rows are written in the order players are visited,
+// so without an order of our own two conversions of one demo differ in their bytes.
+func playingInOrder(gs demoinfocs.GameState) []*common.Player {
+	players := gs.Participants().Playing()
+	sortPlayers(players)
+
+	return players
+}
+
+func sortPlayers(players []*common.Player) {
+	sort.SliceStable(players, func(i, j int) bool {
+		a, b := players[i], players[j]
+		if a == nil || b == nil {
+			return a != nil && b == nil // nil last
+		}
+		if a.SteamID64 != b.SteamID64 {
+			return a.SteamID64 < b.SteamID64
+		}
+
+		return a.UserID < b.UserID
+	})
+}

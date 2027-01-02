@@ -601,27 +601,28 @@ func Aggregate(raw *model.RawMatch) ([]model.PlayerMatchStats, []model.PlayerRou
 		}
 	}
 
-	// Determine dominant team per player (most common across rounds).
+	// Determine dominant team per player: the side the player has in most kill rows. When
+	// two sides have as many, the one of the player's earliest kill row wins, so that the
+	// same match always gives the same answer (a map is ranged over in no fixed order).
 	playerDominantTeam := make(map[uint64]model.Team)
 	teamCount := make(map[uint64]map[model.Team]int)
-	for _, k := range raw.Kills {
-		if teamCount[k.KillerSteamID] == nil {
-			teamCount[k.KillerSteamID] = make(map[model.Team]int)
+	teamFirst := make(map[uint64]map[model.Team]int) // index of the first kill row with that side
+	seen := func(id uint64, t model.Team, i int) {
+		if teamCount[id] == nil {
+			teamCount[id] = make(map[model.Team]int)
+			teamFirst[id] = make(map[model.Team]int)
 		}
-		teamCount[k.KillerSteamID][k.KillerTeam]++
-		if teamCount[k.VictimSteamID] == nil {
-			teamCount[k.VictimSteamID] = make(map[model.Team]int)
+		if teamCount[id][t] == 0 {
+			teamFirst[id][t] = i
 		}
-		teamCount[k.VictimSteamID][k.VictimTeam]++
+		teamCount[id][t]++
+	}
+	for i, k := range raw.Kills {
+		seen(k.KillerSteamID, k.KillerTeam, 2*i)
+		seen(k.VictimSteamID, k.VictimTeam, 2*i+1)
 	}
 	for id := range playerSet {
-		teams := teamCount[id]
-		best, bestCount := model.TeamUnknown, 0
-		for t, c := range teams {
-			if c > bestCount {
-				best, bestCount = t, c
-			}
-		}
+		best := dominantTeam(teamCount[id], teamFirst[id])
 		if best == model.TeamUnknown {
 			if t, ok := raw.PlayerTeams[id]; ok {
 				best = t
@@ -995,7 +996,15 @@ func Aggregate(raw *model.RawMatch) ([]model.PlayerMatchStats, []model.PlayerRou
 		// Pass 17 rollup: time-weighted across rounds.
 		var scanOOC, scanDwell, scanYaw float64
 		var scanRevs int
-		for _, res := range scanByPlayer[playerID] {
+		// In round order: a float sum depends on the order of its terms, and a map is
+		// ranged over in no fixed order.
+		scanRounds := make([]int, 0, len(scanByPlayer[playerID]))
+		for rn := range scanByPlayer[playerID] {
+			scanRounds = append(scanRounds, rn)
+		}
+		sort.Ints(scanRounds)
+		for _, rn := range scanRounds {
+			res := scanByPlayer[playerID][rn]
 			scanOOC += res.oocSeconds
 			scanDwell += res.dwellSec
 			scanYaw += res.absYawDeg
@@ -2160,4 +2169,18 @@ func shotAccFor(m map[shotKey]*shotAccum, k shotKey) *shotAccum {
 		m[k] = a
 	}
 	return a
+}
+
+// dominantTeam returns the side with the highest count, and of sides with the same count
+// the one seen first. Unknown never wins over a known side it ties with only by order: it
+// is a count like any other, as before.
+func dominantTeam(count, first map[model.Team]int) model.Team {
+	best, bestCount, bestFirst := model.TeamUnknown, 0, 0
+	for t, c := range count {
+		if c > bestCount || (c == bestCount && c > 0 && first[t] < bestFirst) {
+			best, bestCount, bestFirst = t, c, first[t]
+		}
+	}
+
+	return best
 }

@@ -96,6 +96,8 @@ Weapon-level maps (`weaponKills`, `weaponHS`, `weaponDeaths`, `weaponDamage`, `w
 **Input:** `matchAccums` from Pass 3, `raw.PlayerNames`, `playerDominantTeam`
 **Output:** `matchStats []PlayerMatchStats` (sorted by kills descending)
 
+`playerDominantTeam` is the side a player has in most kill rows (as killer or victim); when two sides have as many rows, the side of the player's earliest kill row. It is a label for display: per-round work uses the team resolved per round (Pass 3).
+
 One `PlayerMatchStats` struct is created per player by reading from their accumulator. Fields populated: `Kills`, `Assists`, `Deaths`, `HeadshotKills`, `FlashAssists`, `TotalDamage`, `UtilityDamage`, `RoundsPlayed`, `OpeningKills`, `OpeningDeaths`, `TradeKills`, `TradeDeaths`, `KASTRounds`, `UnusedUtility`.
 
 The `weaponStats []PlayerWeaponStats` output slice is also assembled here from the weapon-level maps.
