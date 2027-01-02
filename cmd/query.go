@@ -111,6 +111,27 @@ func loadCSRaw2(path string) (*csraw.Match, error) {
 	return csraw.Read(f)
 }
 
+// findArchives lists the .csraw2.tar files under dir.
+func findArchives(dir string) ([]string, error) {
+	var paths []string
+	err := filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if !d.IsDir() && isCSRaw2(d.Name()) {
+			paths = append(paths, path)
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, fmt.Errorf("walk %s: %w", dir, err)
+	}
+	if len(paths) == 0 {
+		return nil, fmt.Errorf("no .csraw2.tar files found under %s", dir)
+	}
+	return paths, nil
+}
+
 // scanRounds returns the rounds of every archive under dir that match the expression.
 // The files are read in the order of their paths. Compilations (see compile.go) are left
 // out: their rounds are copies of rounds of other archives. With mapName, the archives of
@@ -125,21 +146,9 @@ func scanRounds(dir, expr, mapName string, collectData bool) ([]roundquery.Round
 		return nil, err // already has descriptive prefix
 	}
 
-	var paths []string
-	err = filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		if !d.IsDir() && isCSRaw2(d.Name()) {
-			paths = append(paths, path)
-		}
-		return nil
-	})
+	paths, err := findArchives(dir)
 	if err != nil {
-		return nil, fmt.Errorf("walk %s: %w", dir, err)
-	}
-	if len(paths) == 0 {
-		return nil, fmt.Errorf("no .csraw2.tar files found under %s", dir)
+		return nil, err
 	}
 
 	fmt.Fprintf(os.Stderr, "Scanning %d files...\n", len(paths))

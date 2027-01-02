@@ -32,12 +32,12 @@ func TestPickRoundsSpreadsOverMatches(t *testing.T) {
 }
 
 func TestParseRoundRefs(t *testing.T) {
-	got, err := parseRoundRefs([]string{"C:/x/a.csraw2.tar:12"})
+	got, err := parseRoundRefs([]string{"C:/x/a.csraw2.tar:12"}, false)
 	if err != nil || !reflect.DeepEqual(got, []roundRef{{"C:/x/a.csraw2.tar", 12}}) {
 		t.Errorf("got %v, %v", got, err)
 	}
 	for _, bad := range []string{"a.csraw2.tar", "a.dem:3", "a.csraw2.tar:x"} {
-		if _, err := parseRoundRefs([]string{bad}); err == nil {
+		if _, err := parseRoundRefs([]string{bad}, false); err == nil {
 			t.Errorf("%s was accepted", bad)
 		}
 	}
@@ -51,6 +51,18 @@ func TestLoadRefusesCompilation(t *testing.T) {
 	}
 	if _, _, err := loadAndBridge(path, "", ""); err == nil || !strings.Contains(err.Error(), "compilation") {
 		t.Errorf("loadAndBridge: %v", err)
+	}
+}
+
+func TestFlagsThatDoNothingAreRefused(t *testing.T) {
+	given := func(name string) func(string) bool { return func(s string) bool { return s == name } }
+	for name, deaths := range map[string]bool{"before": false, "after": false, "after-plant": true} {
+		if checkDeathFlags(given(name), deaths) == nil {
+			t.Errorf("--%s was taken with deaths=%v", name, deaths)
+		}
+		if err := checkDeathFlags(given(name), !deaths); err != nil {
+			t.Error(err)
+		}
 	}
 }
 
@@ -76,13 +88,16 @@ func TestFollowedSideFirst(t *testing.T) {
 				m.PlayerSamples = append(m.PlayerSamples, csraw.PlayerSample{Tick: int32(n*1000 + 100), Round: int16(n), PlayerSlot: s, Team: team, Flags: csraw.FlagAlive})
 			}
 		}
+		if file == "d" {
+			m.Kills = []csraw.Kill{{Tick: 2300, Round: 2, VictimSlot: 3}, {Tick: 3300, Round: 3, VictimSlot: 3}}
+		}
 		path := filepath.Join(dir, file+csraw.Ext)
 		if err := writeArchive(path, m); err != nil {
 			t.Fatal(err)
 		}
 		return path
 	}
-	a, b, c := match("a", true), match("b", false), match("c", true)
+	a, b, c, d := match("a", true), match("b", false), match("c", true), match("d", true)
 
 	bld, err := compile.New(compile.Options{LeadSeconds: 3, Follow: "me"})
 	if err != nil {
@@ -90,10 +105,29 @@ func TestFollowedSideFirst(t *testing.T) {
 	}
 	refs := []roundRef{{a, 1}, {b, 1}, {c, 2}, {a, 2}, {c, 3}}
 
-	if got, want := followedSideFirst(bld, refs, 2, true), []roundRef{{c, 2}, {a, 1}}; !reflect.DeepEqual(got, want) {
+	if got, want := followedSideFirst(bld, refs, 2, true, false), []roundRef{{c, 2}, {a, 1}}; !reflect.DeepEqual(got, want) {
 		t.Errorf("of a query: %v, want %v", got, want)
 	}
-	if got, want := followedSideFirst(bld, refs, 0, false), []roundRef{{b, 1}, {c, 2}, {a, 2}, {c, 3}, {a, 1}}; !reflect.DeepEqual(got, want) {
+	if got, err := parseRoundRefs([]string{a, b + ":2"}, true); err != nil || !reflect.DeepEqual(got, []roundRef{{a, 0}, {b, 2}}) {
+		t.Errorf("an archive alone: %v, %v", got, err)
+	}
+	if _, _, err := everyDeath([]roundRef{{a, 0}}, "me", 30); err == nil {
+		t.Error("a match without a death gives no error")
+	}
+	if got, left, err := everyDeath([]roundRef{{d, 0}, {a, 1}}, "me", 30); err != nil || left != 0 || !reflect.DeepEqual(got, []roundRef{{d, 2}, {d, 3}, {a, 1}}) {
+		t.Errorf("every death: %v, %v", got, err)
+	}
+	// Too many deaths: a round that was named stays, the others fill the rest.
+	if got, left, err := everyDeath([]roundRef{{d, 0}, {a, 1}}, "me", 2); err != nil || left != 1 || !reflect.DeepEqual(got, []roundRef{{d, 2}, {a, 1}}) {
+		t.Errorf("more deaths than fit: %v, %d left, %v", got, left, err)
+	}
+	if _, _, err := everyDeath([]roundRef{{a, 1}, {d, 2}}, "me", 1); err == nil {
+		t.Error("more named rounds than fit were taken")
+	}
+	if got, err := scanDeaths(dir, "de_x", "me"); err != nil || len(got) != 2 || got[1].Path != d || got[1].RoundNum != 3 {
+		t.Errorf("deaths of a directory: %v, %v", got, err)
+	}
+	if got, want := followedSideFirst(bld, refs, 0, false, false), []roundRef{{b, 1}, {c, 2}, {a, 2}, {c, 3}, {a, 1}}; !reflect.DeepEqual(got, want) {
 		t.Errorf("of a list: %v, want %v", got, want)
 	}
 }

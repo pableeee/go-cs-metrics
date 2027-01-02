@@ -104,7 +104,7 @@ var opt = Options{LeadSeconds: 3, AfterPlantSeconds: 10}
 
 func TestJoinsRoundsOfTwoMatches(t *testing.T) {
 	a, b := testMatch("a", 501, "2.9.0"), testMatch("b", 90002, "2.8.0")
-	res := build(t, opt, Clip{a, "a", 1}, Clip{b, "b", 1}, Clip{a, "a", 2})
+	res := build(t, opt, Clip{Match: a, Label: "a", Round: 1}, Clip{Match: b, Label: "b", Round: 1}, Clip{Match: a, Label: "a", Round: 2})
 	m := res.Match
 	h := &m.Header
 
@@ -182,7 +182,7 @@ func TestJoinsRoundsOfTwoMatches(t *testing.T) {
 // Every player has what they held at the freeze end from the first tick of a clip.
 func TestPlayersStartWithTheirItems(t *testing.T) {
 	for _, schema := range []string{"2.9.0", "2.4.0"} {
-		m := build(t, opt, Clip{testMatch("a", 501, schema), "a", 1}).Match
+		m := build(t, opt, Clip{Match: testMatch("a", 501, schema), Label: "a", Round: 1}).Match
 		start := int32(m.Header.Rounds[0].StartTick)
 
 		got := map[string]int{}
@@ -213,7 +213,7 @@ func TestPlayersStartWithTheirItems(t *testing.T) {
 }
 
 func TestMixedSchemasLeaveFiresOut(t *testing.T) {
-	res := build(t, opt, Clip{testMatch("a", 501, "2.9.0"), "a", 1}, Clip{testMatch("b", 0, "2.5.0"), "b", 1})
+	res := build(t, opt, Clip{Match: testMatch("a", 501, "2.9.0"), Label: "a", Round: 1}, Clip{Match: testMatch("b", 0, "2.5.0"), Label: "b", Round: 1})
 	if len(res.Match.Infernos) != 0 || len(res.Match.InfernoFires) != 0 || len(res.Notes) != 1 {
 		t.Errorf("%d fires, notes %v", len(res.Match.Infernos), res.Notes)
 	}
@@ -221,7 +221,7 @@ func TestMixedSchemasLeaveFiresOut(t *testing.T) {
 
 func TestSameClipsSameArchive(t *testing.T) {
 	make := func(o Options) *csraw.Match {
-		return build(t, o, Clip{testMatch("a", 501, "2.9.0"), "a", 1}, Clip{testMatch("b", 90002, "2.9.0"), "b", 2}).Match
+		return build(t, o, Clip{Match: testMatch("a", 501, "2.9.0"), Label: "a", Round: 1}, Clip{Match: testMatch("b", 90002, "2.9.0"), Label: "b", Round: 2}).Match
 	}
 	a, b := make(opt), make(opt)
 	if !reflect.DeepEqual(a, b) {
@@ -263,14 +263,14 @@ func TestRefusals(t *testing.T) {
 		}, 1, "4 of its T players"},
 	} {
 		b, _ := New(opt)
-		if err := b.Add(Clip{testMatch("a", 501, "2.9.0"), "a", 1}); err != nil {
+		if err := b.Add(Clip{Match: testMatch("a", 501, "2.9.0"), Label: "a", Round: 1}); err != nil {
 			t.Fatal(err)
 		}
 		rows := len(b.out.PlayerSamples)
 
 		m := testMatch("b", 0, "2.9.0")
 		c.change(m)
-		if err := b.Add(Clip{m, "b", c.round}); err == nil || !strings.Contains(err.Error(), c.want) {
+		if err := b.Add(Clip{Match: m, Label: "b", Round: c.round}); err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("%s: %v", name, err)
 		}
 		if b.Len() != 1 || len(b.out.PlayerSamples) != rows {

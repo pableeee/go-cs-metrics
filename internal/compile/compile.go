@@ -54,12 +54,17 @@ type Clip struct {
 	Match *csraw.Match
 	Label string // names the match, e.g. its file name
 	Round int
+	// At is a tick of the match, such as a death. The clip then shows the time around it,
+	// from Options.BeforeSeconds before to Options.AfterSeconds after, and not the round.
+	At int32
 }
 
 // Options says how much of a round a clip shows.
 type Options struct {
-	LeadSeconds       float64 // of the freeze time, before it ends
+	LeadSeconds       float64 // of the freeze time, before it ends; a clip with At stands still that long
 	AfterPlantSeconds float64 // after the bomb plant; 0 shows the round to its end
+	BeforeSeconds     float64 // for a clip with At
+	AfterSeconds      float64
 	// Follow is the SteamID64 of a player every clip must have: see the package comment.
 	Follow string
 }
@@ -106,6 +111,10 @@ func New(opt Options) (*Builder, error) {
 	}
 	if opt.AfterPlantSeconds < 0 {
 		return nil, errors.New("the time after the plant cannot be negative")
+	}
+
+	if opt.BeforeSeconds < 0 || opt.AfterSeconds < 0 {
+		return nil, errors.New("the time before and after a moment cannot be negative")
 	}
 
 	return &Builder{
@@ -171,12 +180,22 @@ func (b *Builder) Add(c Clip) error {
 	a += (every - a%every) % every // samples lie on this grid, and stay on it
 
 	end := int32(r.EndTick)
-	if p := int32(r.BombPlantTick); p > 0 && b.opt.AfterPlantSeconds > 0 {
+	cut := false // the clip begins in the middle of the round
+	if c.At > 0 {
+		if c.At < int32(r.FreezeEndTick) || c.At > end {
+			return errors.New("the moment to show is not in the round")
+		}
+		end = min(end, c.At+int32(b.opt.AfterSeconds*h.Tickrate))
+		t := c.At - int32(b.opt.BeforeSeconds*h.Tickrate)
+		if t -= t % every; t > int32(r.FreezeEndTick) {
+			cut, a = true, t
+		}
+	} else if p := int32(r.BombPlantTick); p > 0 && b.opt.AfterPlantSeconds > 0 {
 		end = min(end, p+int32(b.opt.AfterPlantSeconds*h.Tickrate))
 	}
 	z := min(end+int32(tailSeconds*h.Tickrate), limit)
 
-	if a >= int32(r.FreezeEndTick) || end <= int32(r.FreezeEndTick) || z <= end {
+	if !cut && a >= int32(r.FreezeEndTick) || end <= max(a, int32(r.FreezeEndTick)) || z <= end {
 		return errors.New("its ticks are out of order")
 	}
 
@@ -196,10 +215,16 @@ func (b *Builder) Add(c Clip) error {
 	b.out.Header.SourceDemMtime = max(b.out.Header.SourceDemMtime, h.SourceDemMtime)
 
 	n := len(b.clips) + 1
-	s := &splice{b: b, src: c.Match, a: a, z: z, shift: b.next - a, round: int16(n), slots: slots,
-		projectiles: map[uint32]uint32{0: 0}, infernos: map[uint32]uint32{}}
+	s := &splice{b: b, src: c.Match, a: a, z: z, shift: b.next - a, start: b.next, round: int16(n), slots: slots,
+		projectiles: map[uint32]uint32{0: 0}, infernos: map[uint32]uint32{}, over: map[uint32]int32{}}
+	freezeEnd := int32(r.FreezeEndTick) + s.shift
+	if cut {
+		freezeEnd = b.next + lead + (every-lead%every)%every
+		s.shift = freezeEnd - a
+		s.stage(r)
+	}
 	s.copy()
-	s.stock(r)
+	s.stock(freezeEnd)
 
 	// The score belongs to the five who won it and goes with them when the sides change.
 	if side != b.side && b.side != "" {
@@ -209,15 +234,27 @@ func (b *Builder) Add(c Clip) error {
 	b.score[r.Winner]++
 
 	nr := csraw.Round{
-		N: n, StartTick: int(b.next), FreezeEndTick: r.FreezeEndTick + int(s.shift), EndTick: int(end + s.shift),
+		N: n, StartTick: int(b.next), FreezeEndTick: int(freezeEnd), EndTick: int(end + s.shift),
 		Winner: r.Winner, WinReason: r.WinReason, Phase: "regulation",
 		TScoreAfter: b.score["T"], CTScoreAfter: b.score["CT"],
 	}
-	if p := int32(r.BombPlantTick); p > 0 && p <= end {
+	if p := int32(r.BombPlantTick); p >= a && p <= end {
 		nr.BombPlantTick = int(p + s.shift)
 	}
-	if k := int32(r.FirstKillTick); k > 0 && k <= end {
+	if k := int32(r.FirstKillTick); k >= a && k <= end {
 		nr.FirstKillTick = int(k + s.shift)
+	}
+	if cut { // what is told again has another tick; the rows after the end are not the round's
+		for i := len(b.out.BombActions) - 1; i >= 0 && b.out.BombActions[i].Round == s.round; i-- {
+			if v := &b.out.BombActions[i]; v.Action == csraw.BombActionPlantComplete && int(v.Tick) <= nr.EndTick {
+				nr.BombPlantTick = int(v.Tick)
+			}
+		}
+		for i := len(b.out.Kills) - 1; i >= 0 && b.out.Kills[i].Round == s.round; i-- {
+			if t := int(b.out.Kills[i].Tick); t <= nr.EndTick {
+				nr.FirstKillTick = t
+			}
+		}
 	}
 	for i := uint8(0); i < 2*perSide; i++ {
 		nr.PlayersAtEnd = append(nr.PlayersAtEnd, i)
@@ -231,8 +268,11 @@ func (b *Builder) Add(c Clip) error {
 
 	b.clips = append(b.clips, Placed{Label: c.Label, Round: c.Round, Tick: nr.StartTick, EndTick: nr.EndTick, Winner: r.Winner})
 	fmt.Fprintf(&b.id, "%s:%d:%d:%d:%d\n", h.DemoHash, c.Round, a, end, z)
+	if cut {
+		fmt.Fprintf(&b.id, "cut, %d still\n", freezeEnd-b.next)
+	}
 
-	b.next += z - a
+	b.next = z + s.shift
 	b.next += (every - b.next%every) % every
 
 	return nil
