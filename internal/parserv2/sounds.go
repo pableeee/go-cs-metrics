@@ -158,7 +158,7 @@ func soundTables() (map[uint32]string, map[uint32]bool) {
 }
 
 // addSound stores one sound. name is "" when the recording gave only the hash.
-func (s *state) addSound(tick int, hash uint32, name string, slot uint8, x, y, z float32, source uint8) {
+func (s *state) addSound(tick int, hash uint32, name string, slot int8, x, y, z float32, source uint8) {
 	names, leftOut := soundTables()
 	if leftOut[hash] {
 		return
@@ -207,7 +207,7 @@ const (
 // living player it is inside of, if there is one.
 //
 // It never gives a new slot to anybody.
-func (s *state) soundSlot(p demoinfocs.Parser, entity int, x, y, z float32) uint8 {
+func (s *state) soundSlot(p demoinfocs.Parser, entity int, x, y, z float32) int8 {
 	if entity <= 0 {
 		return csraw.SoundNoPlayer
 	}
@@ -260,13 +260,13 @@ func (s *state) soundSlot(p demoinfocs.Parser, entity int, x, y, z float32) uint
 	return s.soundPlayer(near)
 }
 
-func (s *state) soundPlayer(pl *common.Player) uint8 {
+func (s *state) soundPlayer(pl *common.Player) int8 {
 	if pl == nil {
 		return csraw.SoundNoPlayer
 	}
 
 	if slot, ok := s.slotByID[pl.SteamID64]; ok {
-		return slot
+		return int8(slot) //nolint:gosec // slots are 0..9
 	}
 
 	return csraw.SoundNoPlayer
