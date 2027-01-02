@@ -1,7 +1,9 @@
 package cmd
 
 import (
+	"path/filepath"
 	"reflect"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -49,5 +51,49 @@ func TestLoadRefusesCompilation(t *testing.T) {
 	}
 	if _, _, err := loadAndBridge(path, "", ""); err == nil || !strings.Contains(err.Error(), "compilation") {
 		t.Errorf("loadAndBridge: %v", err)
+	}
+}
+
+// A limited query has clips of both sides of the followed player, T first.
+func TestFollowedSideFirst(t *testing.T) {
+	dir := t.TempDir()
+	match := func(file string, followed bool) string {
+		m := &csraw.Match{Header: csraw.Header{CSRawVersion: csraw.Version, CSRawSchemaVersion: csraw.SchemaVersion, Map: "de_x", Tickrate: 64}}
+		for s := uint8(0); s < 10; s++ {
+			id := file + strconv.Itoa(int(s))
+			if s == 3 && followed {
+				id = "me"
+			}
+			m.Header.Players = append(m.Header.Players, csraw.Player{Slot: s, SteamID: id})
+		}
+		for n := 1; n <= 3; n++ { // slot 3 is CT in round 1 and T after it
+			m.Header.Rounds = append(m.Header.Rounds, csraw.Round{N: n, StartTick: n * 1000, FreezeEndTick: n*1000 + 100, EndTick: n*1000 + 500})
+			for s := uint8(0); s < 10; s++ {
+				team := csraw.TeamT
+				if (s < 5) == (n == 1) {
+					team = csraw.TeamCT
+				}
+				m.PlayerSamples = append(m.PlayerSamples, csraw.PlayerSample{Tick: int32(n*1000 + 100), Round: int16(n), PlayerSlot: s, Team: team, Flags: csraw.FlagAlive})
+			}
+		}
+		path := filepath.Join(dir, file+csraw.Ext)
+		if err := writeArchive(path, m); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	a, b, c := match("a", true), match("b", false), match("c", true)
+
+	bld, err := compile.New(compile.Options{LeadSeconds: 3, Follow: "me"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	refs := []roundRef{{a, 1}, {b, 1}, {c, 2}, {a, 2}, {c, 3}}
+
+	if got, want := followedSideFirst(bld, refs, 2, true), []roundRef{{c, 2}, {a, 1}}; !reflect.DeepEqual(got, want) {
+		t.Errorf("of a query: %v, want %v", got, want)
+	}
+	if got, want := followedSideFirst(bld, refs, 0, false), []roundRef{{b, 1}, {c, 2}, {a, 2}, {c, 3}, {a, 1}}; !reflect.DeepEqual(got, want) {
+		t.Errorf("of a list: %v, want %v", got, want)
 	}
 }

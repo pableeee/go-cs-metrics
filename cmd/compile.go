@@ -113,7 +113,7 @@ func runCompile(cmd *cobra.Command, args []string) error {
 		if limit = compileLimit; limit < 1 || limit > compile.MaxClips {
 			return fmt.Errorf("--limit must be from 1 to %d", compile.MaxClips)
 		}
-		hits, err := scanRounds(compileDir, compileQuery, false)
+		hits, err := scanRounds(compileDir, compileQuery, compileMap, false)
 		if err != nil {
 			return err
 		}
@@ -123,7 +123,9 @@ func runCompile(cmd *cobra.Command, args []string) error {
 	}
 
 	if compileFollow != "" {
-		refs = followedSideFirst(b, refs)
+		if refs = followedSideFirst(b, refs, limit, len(args) == 0); len(refs) == 0 {
+			return errors.New("the followed player is in no round of the query")
+		}
 	}
 	if err := addRounds(b, refs, limit, len(args) == 0, cmd.ErrOrStderr()); err != nil {
 		return err
@@ -206,28 +208,36 @@ func pickRounds(hits []roundquery.RoundRecord, mapName string) ([]roundRef, erro
 
 // followedSideFirst puts the rounds the followed player plays as T before those played as
 // CT, each group in the order given, so that the ten of the compilation change sides
-// once. A round without that player stays in the first group; addRounds says why it
-// cannot be used.
-func followedSideFirst(b *compile.Builder, refs []roundRef) []roundRef {
-	var (
-		m      *csraw.Match
-		open   string
-		ct     = map[roundRef]bool{}
-		sorted = append([]roundRef(nil), refs...)
-	)
+// once. With pick (the rounds of a query) it first takes the first limit rounds that have
+// that player, of whichever side, and drops the rest. Without, a round that lacks the
+// player stays in the first group; addRounds says why it cannot be used.
+func followedSideFirst(b *compile.Builder, refs []roundRef, limit int, pick bool) []roundRef {
+	ofPath := map[string][]roundRef{}
 	for _, r := range refs {
-		if open != r.path {
-			var err error
-			if m, err = loadCSRaw2(r.path); err != nil {
-				open = ""
-				continue
-			}
-			open = r.path
-		}
-		side, _ := b.SideOf(compile.Clip{Match: m, Round: r.round})
-		ct[r] = side == "CT"
+		ofPath[r.path] = append(ofPath[r.path], r)
 	}
-	sort.SliceStable(sorted, func(i, j int) bool { return !ct[sorted[i]] && ct[sorted[j]] })
+
+	side := map[roundRef]string{}
+	known := map[string]bool{}
+	var sorted []roundRef
+	for _, r := range refs {
+		if pick && len(sorted) == limit {
+			break
+		}
+		if !known[r.path] { // each match is read once, whatever the order of the rounds
+			known[r.path] = true
+			if m, err := loadCSRaw2(r.path); err == nil {
+				for _, o := range ofPath[r.path] {
+					side[o], _ = b.SideOf(compile.Clip{Match: m, Round: o.round})
+				}
+			}
+		}
+		if !pick || side[r] != "" {
+			sorted = append(sorted, r)
+		}
+	}
+
+	sort.SliceStable(sorted, func(i, j int) bool { return side[sorted[i]] != "CT" && side[sorted[j]] == "CT" })
 	return sorted
 }
 

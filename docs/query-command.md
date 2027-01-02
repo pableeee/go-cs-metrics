@@ -378,6 +378,6 @@ go-cs-metrics query --dir ~/demos/converted-pro/ \
 
 ## Performance
 
-The command reads `.csraw2.tar` files sequentially, one per match. Each archive's parquet streams are decoded into memory and all rounds evaluated before moving on. No database is touched.
+The command reads `.csraw2.tar` files sequentially, one per match. The parquet streams an expression needs (and, with `--html`, those the viewer draws) are decoded into memory and all rounds evaluated before moving on. No database is touched.
 
 **Expected throughput:** parquet decode dominates per-file cost. A full `converted-pro/` scan (1 000+ demos, 50 000+ rounds) completes in well under a minute.

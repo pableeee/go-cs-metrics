@@ -101,7 +101,7 @@ func init() {
 }
 
 // loadCSRaw2 opens the archive at path and decodes it into a csraw.Match.
-// Used by `query --dir` to walk a tree of v2 intermediate files.
+// Used by `compile`, which needs every stream.
 func loadCSRaw2(path string) (*csraw.Match, error) {
 	f, err := os.Open(path)
 	if err != nil {
@@ -113,8 +113,9 @@ func loadCSRaw2(path string) (*csraw.Match, error) {
 
 // scanRounds returns the rounds of every archive under dir that match the expression.
 // The files are read in the order of their paths. Compilations (see compile.go) are left
-// out: their rounds are copies of rounds of other archives.
-func scanRounds(dir, expr string, collectData bool) ([]roundquery.RoundRecord, error) {
+// out: their rounds are copies of rounds of other archives. With mapName, the archives of
+// other maps are not decoded.
+func scanRounds(dir, expr, mapName string, collectData bool) ([]roundquery.RoundRecord, error) {
 	env, err := roundquery.NewEnv()
 	if err != nil {
 		return nil, fmt.Errorf("init CEL: %w", err)
@@ -143,11 +144,25 @@ func scanRounds(dir, expr string, collectData bool) ([]roundquery.RoundRecord, e
 
 	fmt.Fprintf(os.Stderr, "Scanning %d files...\n", len(paths))
 
+	// The streams an expression needs; the viewer draws two more.
+	streams := []string{csraw.StreamPlayerSamples, csraw.StreamKills, csraw.StreamDamages,
+		csraw.StreamGrenadeThrows, csraw.StreamGrenadeDetonations, csraw.StreamBombActions}
+	if collectData {
+		streams = append(streams, csraw.StreamWeaponFires, csraw.StreamProjectileSamples)
+	}
+
 	var hits []roundquery.RoundRecord
 	var scanErrors int
 
 	for _, path := range paths {
-		m, err := loadCSRaw2(path)
+		a, err := csraw.OpenFile(path, streams...)
+		if err == nil && mapName != "" && a.Header.Map != mapName {
+			continue
+		}
+		var m *csraw.Match
+		if err == nil {
+			m, err = a.Match()
+		}
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "  skip %s: %v\n", filepath.Base(path), err)
 			scanErrors++
@@ -181,7 +196,7 @@ func scanRounds(dir, expr string, collectData bool) ([]roundquery.RoundRecord, e
 }
 
 func runQuery(cmd *cobra.Command, args []string) error {
-	hits, err := scanRounds(queryDir, args[0], queryHTML != "")
+	hits, err := scanRounds(queryDir, args[0], "", queryHTML != "")
 	if err != nil {
 		return err
 	}

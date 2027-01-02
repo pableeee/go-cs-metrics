@@ -567,7 +567,7 @@ csmetrics export (--roster <file> | --players <ids> --team <name>) [--since <day
 csmetrics vrs-sync [--year <years>] [--force] [--vrs-db <file>]
 csmetrics backtest-dataset --spec <file> [--out <file>] [--window <days>] [--quorum <N>]
 csmetrics hydrate <recording.dem|archive.csraw2.tar> [--recording <file>] (--out <file> | --install | --check)
-csmetrics compile --out <file.csraw2.tar> (--dir <dir> --query '<cel-expression>' [--map <map>] | <archive>:<round>...)
+csmetrics compile --out <file.csraw2.tar> (--dir <dir> --query '<cel-expression>' [--map <map>] | <archive>:<round>...) [--follow <steamid64>]
 ```
 
 See **[docs/query-command.md](query-command.md)** for the full variable reference, CEL syntax guide, and worked examples for all major use cases.

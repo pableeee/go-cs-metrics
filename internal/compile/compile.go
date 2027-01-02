@@ -96,6 +96,7 @@ type Builder struct {
 	oldest [3]int            // schema of the oldest source
 	newest [3]int
 	score  map[string]int
+	side   string // of the followed player in the last clip
 }
 
 // New returns an empty Builder.
@@ -200,6 +201,11 @@ func (b *Builder) Add(c Clip) error {
 	s.copy()
 	s.stock(r)
 
+	// The score belongs to the five who won it and goes with them when the sides change.
+	if side != b.side && b.side != "" {
+		b.score["T"], b.score["CT"] = b.score["CT"], b.score["T"]
+	}
+	b.side = side
 	b.score[r.Winner]++
 
 	nr := csraw.Round{

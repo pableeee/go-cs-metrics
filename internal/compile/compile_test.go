@@ -350,6 +350,12 @@ func TestFollowedPlayerIsFirst(t *testing.T) {
 		t.Errorf("the followed player has samples in %d clips, want 2", len(seen))
 	}
 
+	// Both clips were won by T: one point for each five, and the first point went with its
+	// five to the other side.
+	if r := res.Match.Header.Rounds; r[0].TScoreAfter != 1 || r[0].CTScoreAfter != 0 || r[1].TScoreAfter != 1 || r[1].CTScoreAfter != 1 {
+		t.Errorf("score %d:%d, then %d:%d", r[0].TScoreAfter, r[0].CTScoreAfter, r[1].TScoreAfter, r[1].CTScoreAfter)
+	}
+
 	// The bomb goes to its carrier, who is on the second five in the second clip.
 	c4 := res.Match.Header.Weapon
 	var carriers []uint8
