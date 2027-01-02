@@ -307,7 +307,7 @@ func (s *splice) stock(r *csraw.Round) {
 		}
 	}
 	if !bombGiven {
-		for slot := uint8(0); slot < perSide; slot++ {
+		for slot := uint8(0); slot < 2*perSide; slot++ { // the T side is on either half when a player is followed
 			if v := s.first(slot); v != nil && v.Flags&csraw.FlagIsBombCarrier != 0 {
 				give(held{slot, c4Name})
 				break

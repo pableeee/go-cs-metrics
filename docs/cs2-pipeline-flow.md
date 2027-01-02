@@ -659,7 +659,10 @@ round viewer. Nothing else of the pipeline reads it.
 
 T players are on slots 0-4 and CT players on slots 5-9 in every round, under made-up
 names and account ids. `parse` and `replay` refuse an archive whose `match_type` is
-`compiled`, and `query` skips it. Flags: `compile` in the README.
+`compiled`, and `query` skips it. With `--follow <SteamID64>` the player with that id is on
+slot 0 in every clip and named `YOU`, with that player's side on slots 1-4 and the other on
+slots 5-9, so the slots change sides between the clips played as T (first) and those played
+as CT; the id itself is not written. Flags: `compile` in the README.
 
 ---
 

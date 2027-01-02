@@ -26,6 +26,7 @@ var (
 	compileLead       float64
 	compileAfterPlant float64
 	compileForce      bool
+	compileFollow     string
 )
 
 var compileCmd = &cobra.Command{
@@ -44,12 +45,18 @@ bomb plant, or at the end of the round when there is none. The ten players are m
 "T 1" to "T 5" and "CT 1" to "CT 5", because every clip has other people. A chat line at
 the start of a clip names the match and the round.
 
+With --follow <SteamID64> one player is followed through clips of that player's own
+matches: always the first player, named "YOU", with "Mate 1" to "Mate 4" on the same side
+and "Enemy 1" to "Enemy 5" on the other. The clips played as T come first, then those
+played as CT, so the ten change sides once. A round without that player cannot be used.
+
 A compilation is not a match. parse and replay refuse it, and query skips it.
 
 Examples:
   go-cs-metrics compile --dir ~/demos/converted-pro --map de_mirage --out mirage.csraw2.tar \
     --query 'planted && smokes_t >= 3 && flashes_t >= 2 && type_t == "full"'
   go-cs-metrics compile --out mine.csraw2.tar a.csraw2.tar:4 a.csraw2.tar:11 b.csraw2.tar:7
+  go-cs-metrics compile --out me.csraw2.tar --follow 76561190000000000 a.csraw2.tar:4 b.csraw2.tar:7
   go-cs-metrics hydrate mirage.csraw2.tar --install`,
 	RunE: runCompile,
 }
@@ -63,6 +70,7 @@ func init() {
 	f.IntVar(&compileLimit, "limit", 10, fmt.Sprintf("how many rounds of a query to take, at most %d", compile.MaxClips))
 	f.Float64Var(&compileLead, "lead", 3, fmt.Sprintf("seconds of freeze time before each clip, at least %d", compile.MinLeadSeconds))
 	f.Float64Var(&compileAfterPlant, "after-plant", 10, "seconds to show after the bomb plant; 0 shows the whole round")
+	f.StringVar(&compileFollow, "follow", "", "SteamID64 of a player to follow: always the first player, named \"YOU\"")
 	f.BoolVar(&compileForce, "force", false, "write over an existing --out file")
 	_ = compileCmd.MarkFlagRequired("out")
 }
@@ -81,7 +89,7 @@ func runCompile(cmd *cobra.Command, args []string) error {
 		return fmt.Errorf("%s exists: use --force to write over it", compileOut)
 	}
 
-	b, err := compile.New(compile.Options{LeadSeconds: compileLead, AfterPlantSeconds: compileAfterPlant})
+	b, err := compile.New(compile.Options{LeadSeconds: compileLead, AfterPlantSeconds: compileAfterPlant, Follow: compileFollow})
 	if err != nil {
 		return err
 	}
@@ -114,6 +122,9 @@ func runCompile(cmd *cobra.Command, args []string) error {
 		}
 	}
 
+	if compileFollow != "" {
+		refs = followedSideFirst(b, refs)
+	}
 	if err := addRounds(b, refs, limit, len(args) == 0, cmd.ErrOrStderr()); err != nil {
 		return err
 	}
@@ -191,6 +202,33 @@ func pickRounds(hits []roundquery.RoundRecord, mapName string) ([]roundRef, erro
 			return refs, nil
 		}
 	}
+}
+
+// followedSideFirst puts the rounds the followed player plays as T before those played as
+// CT, each group in the order given, so that the ten of the compilation change sides
+// once. A round without that player stays in the first group; addRounds says why it
+// cannot be used.
+func followedSideFirst(b *compile.Builder, refs []roundRef) []roundRef {
+	var (
+		m      *csraw.Match
+		open   string
+		ct     = map[roundRef]bool{}
+		sorted = append([]roundRef(nil), refs...)
+	)
+	for _, r := range refs {
+		if open != r.path {
+			var err error
+			if m, err = loadCSRaw2(r.path); err != nil {
+				open = ""
+				continue
+			}
+			open = r.path
+		}
+		side, _ := b.SideOf(compile.Clip{Match: m, Round: r.round})
+		ct[r] = side == "CT"
+	}
+	sort.SliceStable(sorted, func(i, j int) bool { return !ct[sorted[i]] && ct[sorted[j]] })
+	return sorted
 }
 
 // addRounds adds the rounds to the compilation until it has limit clips. With skip, a

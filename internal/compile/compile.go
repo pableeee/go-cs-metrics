@@ -8,6 +8,12 @@
 // changes sides and all clips fit ten players. Its rounds are the clips, its score counts
 // the clips each side won, and its header says MatchType, which keeps it out of the
 // metrics database.
+//
+// With Options.Follow one player is followed instead: that player is always on slot 0 and
+// is named "YOU", the four on the same side sit on slots 1-4 and the other side on slots
+// 5-9, whichever side that is in the clip. The ten then change sides wherever the followed
+// player does, as a match does at its half, so the caller puts the clips of one side
+// before those of the other (SideOf says which side a clip is).
 package compile
 
 import (
@@ -27,6 +33,8 @@ const (
 	MatchType = "compiled"
 	// Writer is the header's writer.
 	Writer = "go-cs-metrics compile"
+	// FollowedName is the name of the followed player, see Options.Follow.
+	FollowedName = "YOU"
 
 	// MaxClips bounds a compilation. The game keeps some per-round tables for 30 rounds.
 	MaxClips = 30
@@ -52,6 +60,8 @@ type Clip struct {
 type Options struct {
 	LeadSeconds       float64 // of the freeze time, before it ends
 	AfterPlantSeconds float64 // after the bomb plant; 0 shows the round to its end
+	// Follow is the SteamID64 of a player every clip must have: see the package comment.
+	Follow string
 }
 
 // Placed is a clip in the compilation.
@@ -149,7 +159,7 @@ func (b *Builder) Add(c Clip) error {
 		}
 	}
 
-	slots, err := sides(c.Match, r)
+	slots, side, err := sides(c.Match, r, b.opt.Follow)
 	if err != nil {
 		return err
 	}
@@ -171,7 +181,7 @@ func (b *Builder) Add(c Clip) error {
 
 	// From here on nothing fails.
 	if len(b.clips) == 0 {
-		b.begin(h, every)
+		b.begin(h, every, side)
 		b.oldest, b.newest = version, version
 	}
 	if less(version, b.oldest) {
@@ -222,21 +232,52 @@ func (b *Builder) Add(c Clip) error {
 	return nil
 }
 
-func (b *Builder) begin(h *csraw.Header, every int32) {
+// SideOf is the side ("T" or "CT") of the followed player in a clip, and an error for a
+// clip Add would refuse because of that player. Without Options.Follow it is "".
+func (b *Builder) SideOf(c Clip) (string, error) {
+	if b.opt.Follow == "" {
+		return "", nil
+	}
+	r, _, err := findRound(&c.Match.Header, c.Round)
+	if err != nil {
+		return "", err
+	}
+	_, side, err := sides(c.Match, r, b.opt.Follow)
+	return side, err
+}
+
+// begin sets up the compilation from its first clip. side is the followed player's side
+// there, "" when nobody is followed.
+func (b *Builder) begin(h *csraw.Header, every int32, side string) {
 	b.every, b.next = every, every
 
 	o := &b.out.Header
 	o.Map, o.Tickrate, o.Sampling, o.CS2ProtocolVersion = h.Map, h.Tickrate, h.Sampling, 0
 	o.CSRawVersion, o.Writer, o.MatchType = csraw.Version, Writer, MatchType
 
+	first, second := "T", "CT"
+	if side == "CT" {
+		first, second = second, first
+	}
 	for i := 0; i < 2*perSide; i++ {
-		side := "T"
+		team := first
 		if i >= perSide {
-			side = "CT"
+			team = second
+		}
+
+		name := fmt.Sprintf("%s %d", team, i%perSide+1)
+		switch {
+		case side == "":
+		case i == 0:
+			name = FollowedName
+		case i < perSide:
+			name = fmt.Sprintf("Mate %d", i)
+		default:
+			name = fmt.Sprintf("Enemy %d", i-perSide+1)
 		}
 
 		o.Players = append(o.Players, csraw.Player{
-			Slot: uint8(i), Name: fmt.Sprintf("%s %d", side, i%perSide+1), StartingTeam: side,
+			Slot: uint8(i), Name: name, StartingTeam: team,
 			SteamID: strconv.FormatUint(accountBase+uint64(i), 10),
 		})
 	}
@@ -272,7 +313,11 @@ func (b *Builder) Finish() (*Result, error) {
 	}
 
 	// The identity of a compilation is what is in it: the same clips give the same hash.
-	sum := sha256.Sum256([]byte("compile " + layout + "\n" + b.id.String()))
+	id := "compile " + layout + "\n" + b.id.String()
+	if b.opt.Follow != "" {
+		id += "follow " + b.opt.Follow + "\n"
+	}
+	sum := sha256.Sum256([]byte(id))
 	h.DemoHash = "sha256:" + hex.EncodeToString(sum[:])
 	h.QuickHash = h.DemoHash
 
@@ -303,7 +348,22 @@ func findRound(h *csraw.Header, n int) (*csraw.Round, int32, error) {
 
 // sides gives every player of the round a slot of the compilation. A side of more than
 // five (a coach stands on it) keeps the five who fired or died in the most rounds.
-func sides(m *csraw.Match, r *csraw.Round) (map[uint8]uint8, error) {
+//
+// With follow, the SteamID64 of a player, that player gets slot 0, the rest of the same
+// side slots 1-4 and the other side slots 5-9, and the side of that player is returned.
+func sides(m *csraw.Match, r *csraw.Round, follow string) (map[uint8]uint8, string, error) {
+	followed := -1
+	if follow != "" {
+		for i := range m.Header.Players {
+			if m.Header.Players[i].SteamID == follow {
+				followed = int(m.Header.Players[i].Slot)
+			}
+		}
+		if followed < 0 {
+			return nil, "", errors.New("the followed player is not in the match")
+		}
+	}
+
 	active := map[uint8]map[int16]bool{}
 	mark := func(slot uint8, round int16) {
 		if active[slot] == nil {
@@ -329,7 +389,8 @@ func sides(m *csraw.Match, r *csraw.Round) (map[uint8]uint8, error) {
 		}
 	}
 
-	out := map[uint8]uint8{}
+	out, side := map[uint8]uint8{}, ""
+	var picked [2][]uint8
 	for i, team := range []uint8{csraw.TeamT, csraw.TeamCT} {
 		var on []uint8
 		for slot, s := range first {
@@ -338,7 +399,7 @@ func sides(m *csraw.Match, r *csraw.Round) (map[uint8]uint8, error) {
 			}
 		}
 		if len(on) < perSide {
-			return nil, fmt.Errorf("%d of its %s players are there when the round begins, a clip needs %d", len(on), [...]string{"T", "CT"}[i], perSide)
+			return nil, "", fmt.Errorf("%d of its %s players are there when the round begins, a clip needs %d", len(on), [...]string{"T", "CT"}[i], perSide)
 		}
 
 		sort.Slice(on, func(x, y int) bool {
@@ -349,13 +410,33 @@ func sides(m *csraw.Match, r *csraw.Round) (map[uint8]uint8, error) {
 		})
 		on = on[:perSide]
 		sort.Slice(on, func(x, y int) bool { return on[x] < on[y] })
+		picked[i] = on
+	}
 
-		for j, slot := range on {
+	if followed >= 0 {
+		for i := range picked {
+			for j, slot := range picked[i] {
+				if int(slot) == followed {
+					side = [...]string{"T", "CT"}[i]
+					// The followed player first, the side of that player first.
+					picked[i][0], picked[i][j] = picked[i][j], picked[i][0]
+					sort.Slice(picked[i][1:], func(x, y int) bool { return picked[i][1+x] < picked[i][1+y] })
+					picked[0], picked[i] = picked[i], picked[0]
+				}
+			}
+		}
+		if side == "" {
+			return nil, "", errors.New("the followed player is not among the five of a side when the round begins")
+		}
+	}
+
+	for i := range picked {
+		for j, slot := range picked[i] {
 			out[slot] = uint8(i*perSide + j)
 		}
 	}
 
-	return out, nil
+	return out, side, nil
 }
 
 func schemaVersion(s string) (v [3]int, err error) {

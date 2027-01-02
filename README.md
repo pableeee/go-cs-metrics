@@ -1075,6 +1075,7 @@ Join rounds of several matches, all on one map, into one new `.csraw2.tar` archi
 | `--limit` | `10` | How many rounds of a query to take, at most 30. They come from as many different matches as possible |
 | `--lead` | `3` | Seconds of freeze time before each clip, at least 2 |
 | `--after-plant` | `10` | Seconds to show after the bomb plant; `0` shows the whole round |
+| `--follow` | *(none)* | SteamID64 of a player to follow through clips of that player's own matches: always the first player, named `YOU` |
 | `--force` | `false` | Write over an existing `--out` file |
 
 **Example:**
@@ -1090,6 +1091,7 @@ The command prints the tick and the time at which each clip starts, with its mat
 What to expect of a compilation:
 
 - **The players are made up**: `T 1` to `T 5` and `CT 1` to `CT 5`, with account ids nobody has. A chat line at the start of each clip names the match and the round.
+- **With `--follow`** one player is in every clip and is always the first of the ten, named `YOU`; the four on the same side are `Mate 1` to `Mate 4` and the other side `Enemy 1` to `Enemy 5`. The clips that player plays as T come first and those played as CT after them, each group in the order given, so the ten change sides once, as at the half of a match. A round without that player among the five of a side cannot be used.
 - A clip starts in the freeze time and stops `--after-plant` seconds after the plant, or at the end of the round when there is no plant. The round result shown then is the real one, also when the clip stops before it happened.
 - The score counts the clips each side won.
 - A round needs five living players on each side when it begins.

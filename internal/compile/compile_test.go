@@ -278,3 +278,107 @@ func TestRefusals(t *testing.T) {
 		}
 	}
 }
+
+// otherSides is testMatch with the two sides exchanged: T on the even slots.
+func otherSides(name string, base int, schema string) *csraw.Match {
+	m := testMatch(name, base, schema)
+	for i := range m.PlayerSamples {
+		p := &m.PlayerSamples[i]
+		p.Team = csraw.TeamT + csraw.TeamCT - p.Team
+		p.Flags &^= csraw.FlagIsBombCarrier
+		if p.PlayerSlot == 2 {
+			p.Flags |= csraw.FlagIsBombCarrier
+		}
+	}
+	return m
+}
+
+func TestFollowedPlayerIsFirst(t *testing.T) {
+	o := opt
+	o.Follow = "1003" // slot 3: T in testMatch, CT in otherSides
+
+	a, b := testMatch("a", 1000, "2.9.0"), otherSides("b", 500, "2.9.0")
+	bld, err := New(o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, c := range []struct {
+		m    *csraw.Match
+		side string
+	}{{a, "T"}, {b, "CT"}} {
+		clip := Clip{Match: c.m, Label: fmt.Sprint(i), Round: 1}
+		if side, err := bld.SideOf(clip); err != nil || side != c.side {
+			t.Fatalf("clip %d: side %q, error %v, want %q", i, side, err, c.side)
+		}
+		if err := bld.Add(clip); err != nil {
+			t.Fatal(err)
+		}
+	}
+	res, err := bld.Finish()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var names []string
+	for _, p := range res.Match.Header.Players {
+		names = append(names, p.Name+"/"+p.StartingTeam)
+	}
+	want := "YOU/T Mate 1/T Mate 2/T Mate 3/T Mate 4/T Enemy 1/CT Enemy 2/CT Enemy 3/CT Enemy 4/CT Enemy 5/CT"
+	if got := strings.Join(names, " "); got != want {
+		t.Errorf("players %s, want %s", got, want)
+	}
+
+	// The followed player stood at x = 3 in both matches, on T and then on CT; the first
+	// five slots are always of one side.
+	seen := map[int16]bool{}
+	for _, p := range res.Match.PlayerSamples {
+		wantTeam := uint8(csraw.TeamT)
+		if (p.PlayerSlot < perSide) == (p.Round == 2) {
+			wantTeam = csraw.TeamCT
+		}
+		if p.Team != wantTeam {
+			t.Fatalf("slot %d is on team %d in clip %d", p.PlayerSlot, p.Team, p.Round)
+		}
+		if p.PlayerSlot == 0 {
+			if p.PosX != 3 {
+				t.Fatalf("slot 0 is the player at x = %d in clip %d", p.PosX, p.Round)
+			}
+			seen[p.Round] = true
+		}
+	}
+	if len(seen) != 2 {
+		t.Errorf("the followed player has samples in %d clips, want 2", len(seen))
+	}
+
+	// The bomb goes to its carrier, who is on the second five in the second clip.
+	c4 := res.Match.Header.Weapon
+	var carriers []uint8
+	for _, p := range res.Match.ItemPickups {
+		if c4(p.ItemID) == c4Name {
+			carriers = append(carriers, p.PlayerSlot)
+		}
+	}
+	if len(carriers) != 2 || carriers[0] != 0 || carriers[1] < perSide {
+		t.Errorf("the bomb is given to slots %v", carriers)
+	}
+
+	// Another identity than the same clips without a followed player.
+	plain := build(t, opt, Clip{Match: a, Label: "0", Round: 1}, Clip{Match: b, Label: "1", Round: 1})
+	if plain.Match.Header.DemoHash == res.Match.Header.DemoHash {
+		t.Error("the same identity with and without a followed player")
+	}
+	if plain.Match.Header.Players[0].Name != "T 1" {
+		t.Errorf("without a followed player the first is %q", plain.Match.Header.Players[0].Name)
+	}
+}
+
+func TestFollowedPlayerMustBeThere(t *testing.T) {
+	for _, id := range []string{"999", "1010"} { // nobody, and the coach
+		o := opt
+		o.Follow = id
+		b, _ := New(o)
+		if err := b.Add(Clip{Match: testMatch("a", 1000, "2.9.0"), Label: "a", Round: 1}); err == nil {
+			t.Errorf("a clip without player %s was taken", id)
+		}
+	}
+}
