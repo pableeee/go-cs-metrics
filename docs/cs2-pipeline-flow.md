@@ -666,6 +666,11 @@ as CT; the id itself is not written. With `--deaths` a clip begins in the middle
 round: what came before (deaths, plant, smokes, fires) is written again inside the clip's
 freeze time, so kills before `freeze_end_tick` are copies of earlier ones. Flags: `compile` in the README.
 
+Other programs run `compile --out <file> --follow <id> --deaths --before <s> --after <s>
+<archive>` to offer a demo of one player's deaths, and read its `Error:` line. Like
+`convert` and `replay`, those flags are an interface: do not rename them, or the message
+for a player who "does not die in these matches".
+
 ---
 
 ## JSON Schemas
