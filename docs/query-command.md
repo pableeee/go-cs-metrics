@@ -341,6 +341,19 @@ The `--limit N` flag caps how many clips are embedded in the viewer (default 200
 
 ---
 
+## From a query to one demo
+
+The `compile` command takes the same expressions and joins the rounds it finds on one map into a new archive, which `hydrate` turns into a demo the game plays:
+
+```sh
+go-cs-metrics compile --dir ~/demos/converted-pro/ --map de_mirage --out mirage.csraw2.tar \
+  --query 'planted && smokes_t >= 3 && flashes_t >= 2 && type_t == "full"'
+```
+
+`query` itself skips such archives: their rounds are copies. See `compile` in the README.
+
+---
+
 ## CSV output and scripting
 
 Add `--csv` to get all variables as columns. Pipe directly to tools:
@@ -365,6 +378,6 @@ go-cs-metrics query --dir ~/demos/converted-pro/ \
 
 ## Performance
 
-The command reads `.csraw2.tar` files sequentially, one per match. Each archive's parquet streams are decoded into memory and all rounds evaluated before moving on. No database is touched.
+The command reads `.csraw2.tar` files sequentially, one per match. The parquet streams an expression needs (and, with `--html`, those the viewer draws) are decoded into memory and all rounds evaluated before moving on. No database is touched.
 
 **Expected throughput:** parquet decode dominates per-file cost. A full `converted-pro/` scan (1 000+ demos, 50 000+ rounds) completes in well under a minute.

@@ -113,6 +113,7 @@ type QueryViewerData struct {
 type RoundRecord struct {
 	// Identity (not exposed to CEL; used for output only).
 	MatchFile string
+	Path      string // of the archive
 	Date      string
 
 	// Queryable identity fields.

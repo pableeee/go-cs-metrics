@@ -19,6 +19,7 @@ go-cs-metrics/
 │   ├── query.go                     # "query --dir <dir> <expr>" — find rounds matching a CEL expression from .csraw2.tar (no DB); --html for interactive 2D viewer
 │   ├── query_html.go                # HTML viewer generation (gzip+base64 injection)
 │   ├── query_template.html          # embedded 2D viewer template (compiled in via go:embed)
+│   ├── compile.go                   # "compile --out <file> ..." — join rounds of several matches of one map into one .csraw2.tar (no DB)
 │   ├── info.go                      # "info <demo.dem|.csraw2.tar>" — file metadata + DB status
 │   ├── list.go                      # "list" — tabulate stored demos
 │   ├── show.go                      # "show <hash-prefix>" — replay stored match
@@ -57,6 +58,7 @@ go-cs-metrics/
     │   ├── death_queries.go         # `deaths` command aggregations over player_death_events (by phase/weapon/distance/map)
     │   └── storage_test.go          # round-trip tests against :memory:
     ├── roundquery/                  # CEL-based round filter + 2D viewer record builder over csraw.Match
+    ├── compile/                     # joins rounds of several csraw.Match values: made-up players, new ticks and ids
     └── report/
         ├── report.go                # terminal table formatting
         └── deaths.go                # `deaths` command tables + phase/distance ordering
@@ -565,6 +567,7 @@ csmetrics export (--roster <file> | --players <ids> --team <name>) [--since <day
 csmetrics vrs-sync [--year <years>] [--force] [--vrs-db <file>]
 csmetrics backtest-dataset --spec <file> [--out <file>] [--window <days>] [--quorum <N>]
 csmetrics hydrate <recording.dem|archive.csraw2.tar> [--recording <file>] (--out <file> | --install | --check)
+csmetrics compile --out <file.csraw2.tar> (--dir <dir> --query '<cel-expression>' [--map <map>] | <archive>:<round>...) [--follow <steamid64>]
 ```
 
 See **[docs/query-command.md](query-command.md)** for the full variable reference, CEL syntax guide, and worked examples for all major use cases.

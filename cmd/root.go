@@ -61,6 +61,7 @@ func init() {
 	rootCmd.AddCommand(convertCmd)
 	rootCmd.AddCommand(replayCmd)
 	rootCmd.AddCommand(queryCmd)
+	rootCmd.AddCommand(compileCmd)
 	rootCmd.AddCommand(hydrateCmd)
 }
 
