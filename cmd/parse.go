@@ -3,6 +3,7 @@ package cmd
 import (
 	"bufio"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -16,6 +17,7 @@ import (
 
 	"github.com/pable/go-cs-metrics/internal/aggregator"
 	"github.com/pableeee/csraw"
+	"github.com/pable/go-cs-metrics/internal/compile"
 	"github.com/pable/go-cs-metrics/internal/csraw2bridge"
 	"github.com/pable/go-cs-metrics/internal/model"
 	"github.com/pable/go-cs-metrics/internal/parser"
@@ -146,6 +148,9 @@ func loadAndBridge(path, matchType, tier string) (raw *model.RawMatch, quickHash
 		m, err = csraw.Read(f)
 		if err != nil {
 			return nil, "", fmt.Errorf("read archive: %w", err)
+		}
+		if m.Header.MatchType == compile.MatchType {
+			return nil, "", errors.New("a compilation of rounds of other matches, not a match")
 		}
 	} else {
 		m, err = parserv2.ParseDemoV2(path, tier, matchType, parserv2.WithoutSounds()) // the metrics use no sounds

@@ -17,9 +17,10 @@ Every input, output, file format, flag, and caveat is documented here.
 8. [Step 4 — Team Export (go-cs-metrics export)](#step-4--team-export)
 9. [Step 5 — Match Simulation (simbo3 run)](#step-5--match-simulation)
 10. [Side Step — Hydrate a Match (go-cs-metrics hydrate)](#side-step--hydrate-a-match)
-11. [JSON Schemas](#json-schemas)
-12. [Shared State](#shared-state)
-13. [Caveats](#caveats)
+11. [Side Step — Compile Rounds (go-cs-metrics compile)](#side-step--compile-rounds)
+12. [JSON Schemas](#json-schemas)
+13. [Shared State](#shared-state)
+14. [Caveats](#caveats)
 
 ---
 
@@ -637,6 +638,28 @@ another match of the same map, with this match's players in the place of its own
 `animated` says whether the players' bodies move. The command prints them as the lines
 `Start:` and `Players:`; a hydrator that gives no `seed` (an older one, or for a demo it
 found already made) gets neither line.
+
+---
+
+## Side Step — Compile Rounds
+
+**Binary:** `go-cs-metrics`
+**Command:** `go-cs-metrics compile --out <file.csraw2.tar> (--dir <dir> --query <expression> | <archive.csraw2.tar>:<round>...)`
+
+Joins rounds of several matches of one map into a new archive, for `hydrate` or the
+round viewer. Nothing else of the pipeline reads it.
+
+| Source | Description |
+|--------|-------------|
+| `.csraw2.tar` archives | Written by `convert`, all on one map and with one tick and sampling rate |
+
+| Output | Description |
+|--------|-------------|
+| `--out <file>` | An archive in the same format. `header.match_type` is `compiled` and `header.writer` is `go-cs-metrics compile`; `demo_hash` is a hash of the list of clips, not of a recording; `csraw_schema_version` is that of the oldest source |
+
+T players are on slots 0-4 and CT players on slots 5-9 in every round, under made-up
+names and account ids. `parse` and `replay` refuse an archive whose `match_type` is
+`compiled`, and `query` skips it. Flags: `compile` in the README.
 
 ---
 

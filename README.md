@@ -31,6 +31,7 @@ A command-line tool for parsing Counter-Strike 2 match demos (`.dem`) and comput
   - [backtest-dataset](#backtest-dataset)
   - [summary](#summary)
   - [hydrate](#hydrate)
+  - [compile](#compile)
 - [Updating: old archives and databases](#updating-old-archives-and-databases)
 - [Integration with simbo3](#integration-with-simbo3)
 - [Metric Definitions](#metric-definitions)
@@ -1058,6 +1059,48 @@ A match whose game build the hydrator does not support yet ends with `Error: thi
 
 ---
 
+### compile
+
+Join rounds of several matches, all on one map, into one new `.csraw2.tar` archive: a compilation, for example of executes by different teams. [`hydrate`](#hydrate) turns it into a demo the game plays, and `demoview` into a 2D replay page.
+
+```
+./go-cs-metrics compile --out <file.csraw2.tar> (--dir <dir> --query <expression> | <archive.csraw2.tar>:<round>...)
+```
+
+| Flag | Default | Description |
+|------|---------|-------------|
+| `--out` | *(required)* | Archive to write, `*.csraw2.tar` |
+| `--dir`, `--query` | *(none)* | Take the rounds that match an expression of the [`query`](docs/query-command.md) command, from every archive under the directory |
+| `--map` | *(none)* | Only rounds on this map, e.g. `de_mirage`. Needed when the query finds rounds on several maps |
+| `--limit` | `10` | How many rounds of a query to take, at most 30. They come from as many different matches as possible |
+| `--lead` | `3` | Seconds of freeze time before each clip, at least 2 |
+| `--after-plant` | `10` | Seconds to show after the bomb plant; `0` shows the whole round |
+| `--force` | `false` | Write over an existing `--out` file |
+
+**Example:**
+
+```sh
+./go-cs-metrics compile --dir ~/demos/converted-pro --map de_mirage --out mirage-executes.csraw2.tar \
+  --query 'planted && smokes_t >= 3 && flashes_t >= 2 && type_t == "full"'
+./go-cs-metrics hydrate mirage-executes.csraw2.tar --install
+```
+
+The command prints the tick and the time at which each clip starts, with its match and round. Rounds named one by one are shown in the order given, and one that cannot be used is an error; with a query it is named and skipped.
+
+What to expect of a compilation:
+
+- **The players are made up**: `T 1` to `T 5` and `CT 1` to `CT 5`, with account ids nobody has. A chat line at the start of each clip names the match and the round.
+- A clip starts in the freeze time and stops `--after-plant` seconds after the plant, or at the end of the round when there is no plant. The round result shown then is the real one, also when the clip stops before it happened.
+- The score counts the clips each side won.
+- A round needs five living players on each side when it begins.
+- Archives older than schema 2.5.0 do not say what the players carry. They get the weapons and grenades they use in the clip.
+- When some of the archives are older than schema 2.6.0 (no fire data) and others are not, the fires of all clips are left out of the archive, and the hydrator works them out.
+- Hydrating one always needs a start borrowed from another match of the map: see [`hydrate`](#hydrate).
+
+> A compilation is not a match. Its header says `match_type: compiled`; `parse` and `replay` refuse it, and `query` skips it.
+
+---
+
 ## Updating: old archives and databases
 
 New versions keep reading everything older versions wrote. What to run after an update:
@@ -1427,6 +1470,7 @@ Two ingestion paths feed the same pipeline:
 │   ├── parse.go     # parse command (accepts .dem and .csraw2.tar)
 │   ├── convert.go   # convert command (.dem → .csraw2.tar via parserv2)
 │   ├── replay.go    # replay command (.csraw2.tar → DB, no demoinfocs)
+│   ├── compile.go   # compile command (rounds of several matches → one .csraw2.tar)
 │   ├── info.go      # info command (file metadata + DB status; both formats)
 │   ├── list.go      # list command
 │   ├── show.go      # show command
@@ -1454,6 +1498,7 @@ Two ingestion paths feed the same pipeline:
 │   ├── aggregator/    # multi-pass metric aggregation
 │   ├── storage/       # SQLite schema + queries
 │   ├── roundquery/    # CEL-based round filter + viewer record builder over csraw.Match
+│   ├── compile/       # joins rounds of several csraw.Match values into one
 │   └── report/        # terminal table rendering
 └── Makefile
 ```

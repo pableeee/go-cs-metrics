@@ -10,6 +10,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/pable/go-cs-metrics/internal/compile"
 	"github.com/pable/go-cs-metrics/internal/roundquery"
 	"github.com/pableeee/csraw"
 )
@@ -110,35 +111,34 @@ func loadCSRaw2(path string) (*csraw.Match, error) {
 	return csraw.Read(f)
 }
 
-func runQuery(cmd *cobra.Command, args []string) error {
-	expr := args[0]
-	collectData := queryHTML != ""
-
+// scanRounds returns the rounds of every archive under dir that match the expression.
+// The files are read in the order of their paths. Compilations (see compile.go) are left
+// out: their rounds are copies of rounds of other archives.
+func scanRounds(dir, expr string, collectData bool) ([]roundquery.RoundRecord, error) {
 	env, err := roundquery.NewEnv()
 	if err != nil {
-		return fmt.Errorf("init CEL: %w", err)
+		return nil, fmt.Errorf("init CEL: %w", err)
 	}
 	prg, err := roundquery.Compile(env, expr)
 	if err != nil {
-		return err // already has descriptive prefix
+		return nil, err // already has descriptive prefix
 	}
 
-	// Collect .csdem.gz paths recursively.
 	var paths []string
-	err = filepath.WalkDir(queryDir, func(path string, d fs.DirEntry, err error) error {
+	err = filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
-		if !d.IsDir() && strings.HasSuffix(d.Name(), ".csraw2.tar") {
+		if !d.IsDir() && isCSRaw2(d.Name()) {
 			paths = append(paths, path)
 		}
 		return nil
 	})
 	if err != nil {
-		return fmt.Errorf("walk %s: %w", queryDir, err)
+		return nil, fmt.Errorf("walk %s: %w", dir, err)
 	}
 	if len(paths) == 0 {
-		return fmt.Errorf("no .csraw2.tar files found under %s", queryDir)
+		return nil, fmt.Errorf("no .csraw2.tar files found under %s", dir)
 	}
 
 	fmt.Fprintf(os.Stderr, "Scanning %d files...\n", len(paths))
@@ -153,6 +153,10 @@ func runQuery(cmd *cobra.Command, args []string) error {
 			scanErrors++
 			continue
 		}
+		if m.Header.MatchType == compile.MatchType {
+			fmt.Fprintf(os.Stderr, "  skip %s: a compilation, not a match\n", filepath.Base(path))
+			continue
+		}
 
 		matchFile := strings.TrimSuffix(filepath.Base(path), ".csraw2.tar")
 		records := roundquery.BuildRecords(m, matchFile, m.Header.MatchDate, collectData)
@@ -164,6 +168,7 @@ func runQuery(cmd *cobra.Command, args []string) error {
 				continue
 			}
 			if ok {
+				r.Path = path
 				hits = append(hits, r)
 			}
 		}
@@ -171,6 +176,15 @@ func runQuery(cmd *cobra.Command, args []string) error {
 
 	fmt.Fprintf(os.Stderr, "Done. %d rounds matched across %d files (%d errors).\n\n",
 		len(hits), len(paths), scanErrors)
+
+	return hits, nil
+}
+
+func runQuery(cmd *cobra.Command, args []string) error {
+	hits, err := scanRounds(queryDir, args[0], queryHTML != "")
+	if err != nil {
+		return err
+	}
 
 	if len(hits) == 0 {
 		return nil

@@ -341,6 +341,19 @@ The `--limit N` flag caps how many clips are embedded in the viewer (default 200
 
 ---
 
+## From a query to one demo
+
+The `compile` command takes the same expressions and joins the rounds it finds on one map into a new archive, which `hydrate` turns into a demo the game plays:
+
+```sh
+go-cs-metrics compile --dir ~/demos/converted-pro/ --map de_mirage --out mirage.csraw2.tar \
+  --query 'planted && smokes_t >= 3 && flashes_t >= 2 && type_t == "full"'
+```
+
+`query` itself skips such archives: their rounds are copies. See `compile` in the README.
+
+---
+
 ## CSV output and scripting
 
 Add `--csv` to get all variables as columns. Pipe directly to tools:
