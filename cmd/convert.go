@@ -22,6 +22,7 @@ var (
 	convertTier    string
 	convertWorkers int
 	convertForce   bool
+	convertNoSound bool
 )
 
 var convertCmd = &cobra.Command{
@@ -48,6 +49,7 @@ func init() {
 	convertCmd.Flags().StringVar(&convertTier, "tier", "", "tier label, e.g. pro (required)")
 	convertCmd.Flags().IntVar(&convertWorkers, "workers", 1, "parallel conversion workers (default 1; see GOMEMLIMIT note)")
 	convertCmd.Flags().BoolVar(&convertForce, "force", false, "overwrite existing .csraw2.tar files")
+	convertCmd.Flags().BoolVar(&convertNoSound, "no-sounds", false, "leave the sounds of the recording out of the archive")
 	convertCmd.MarkFlagRequired("dir")
 	convertCmd.MarkFlagRequired("tier")
 }
@@ -154,7 +156,12 @@ func runConvert(cmd *cobra.Command, args []string) error {
 			}
 		}
 		t0 := time.Now()
-		m, err := parserv2.ParseDemoV2(job.path, convertTier, "competitive")
+		var opts []parserv2.Option
+		if convertNoSound {
+			opts = append(opts, parserv2.WithoutSounds())
+		}
+
+		m, err := parserv2.ParseDemoV2(job.path, convertTier, "competitive", opts...)
 		if err != nil {
 			res.err = fmt.Errorf("parse: %w", err)
 			return res

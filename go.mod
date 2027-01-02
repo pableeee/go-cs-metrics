@@ -10,7 +10,7 @@ require (
 	github.com/google/cel-go v0.27.0
 	github.com/markus-wa/demoinfocs-golang/v5 v5.3.0
 	github.com/olekukonko/tablewriter v1.1.3
-	github.com/pableeee/csraw v0.1.0
+	github.com/pableeee/csraw v0.2.0
 	github.com/spf13/cobra v1.10.2
 	modernc.org/sqlite v1.46.1
 )

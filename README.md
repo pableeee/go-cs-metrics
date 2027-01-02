@@ -247,6 +247,7 @@ Convert `.dem` files to the `.csraw2.tar` intermediate format. This runs one dem
 | `--out-dir` | same as `--dir` | Output directory for `.csraw2.tar` files |
 | `--workers` | `1` | Parallel conversion workers; keep at 1 to avoid OOM |
 | `--force` | `false` | Overwrite existing `.csraw2.tar` files |
+| `--no-sounds` | `false` | Leave the sounds of the recording out of the archive |
 
 **Example:**
 
@@ -381,7 +382,7 @@ Status: IN DB
 File:   g2-vs-mouz-m1-overpass.csraw2.tar
 Size:   1.7 MB
 Mtime:  2026-01-15 14:45:00
-Format: csraw2.tar (schema 2.8.0)
+Format: csraw2.tar (schema 2.9.0)
 Hash:   abc123def456789a  (embedded SHA-256)
 Quick:  9f7e1234abcd5678  (first 64 KB)
 Map:    de_overpass

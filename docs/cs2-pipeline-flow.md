@@ -331,8 +331,19 @@ ergonomics, not extra compression. Streams: `kills`, `damages`,
 killer/victim state on kills, `money_spent_round` on samples, and player rank
 metadata in the header. Schema 2.6.0 added the link from each grenade damage
 row to its throw (`damages.projectile_id`), the burned area of every
-molotov/incendiary, and populated the in-smoke / in-flames sample flags. All
-additive, older archives still load.
+molotov/incendiary, and populated the in-smoke / in-flames sample flags.
+Schema 2.9.0 added `sounds` and `sound_names`: every positional sound the
+recording carries (steps, jumps and landings, reload stages, zoom, pickups,
+grenade bounces, doors, falling objects) with its tick, place, emitting
+player (-1 when none: objects, grenades in flight, fires) and the hash of its
+name, and `header.sounds_recorded` (not set when the recording carries no
+sound message, such as a cut demo). Shots stay in
+`weapon_fires`; voice lines, ambience, music and interface sounds are left
+out; how far a sound carries is not stored. The names come from a list
+inside the binary (`internal/parserv2/sound_names.txt`), taken once from the
+game's sound definitions, so the converter needs no game files; a sound that
+list does not know is stored with its hash and no name. All additive, older
+archives still load.
 Full schema: `docs/csraw-v2-spec.md` in the `csraw` repository.
 
 ### Key flags
@@ -344,6 +355,7 @@ Full schema: `docs/csraw-v2-spec.md` in the `csraw` repository.
 | `--tier` | required | Tier label baked into `header.tier` (e.g. `pro`) |
 | `--workers` | 1 | Parallel workers (same GOMEMLIMIT/RAM caveats as `parse`) |
 | `--force` | false | Overwrite existing `.csraw2.tar` files |
+| `--no-sounds` | false | Leave the sounds of the recording out of the archive (`sounds` stays empty and `header.sounds_recorded` is not set) |
 
 ### Memory
 

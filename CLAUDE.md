@@ -50,7 +50,7 @@ Storage: **SQLite** via `modernc.org/sqlite` (pure Go, no CGo). Default DB: `~/.
 | `drop [--force]` | Delete the metrics database file; requires `--force` to actually delete |
 | `analyze player <steamid64> <question>` | AI-powered grounded analysis of a player's aggregate stats (requires `ANTHROPIC_API_KEY`) |
 | `analyze match <hash-prefix> <question>` | AI-powered grounded analysis of a single match (requires `ANTHROPIC_API_KEY`) |
-| `convert --dir <dir> --tier <tier>` | Convert `.dem` files to `.csraw2.tar` intermediate format (one demoinfocs pass via `parserv2`; no DB write); `--out-dir` writes output elsewhere; `--workers N`, `--force` |
+| `convert --dir <dir> --tier <tier>` | Convert `.dem` files to `.csraw2.tar` intermediate format (one demoinfocs pass via `parserv2`; no DB write); `--out-dir` writes output elsewhere; `--workers N`, `--force`, `--no-sounds` (leaves the sounds of the recording out) |
 | `replay --dir <dir>` | Ingest `.csraw2.tar` files into the DB without demoinfocs; fast, low RAM, supports many workers |
 | `export` | Export team stats as a JSON file compatible with Monte Carlo match simulators (`--team`, `--players`, `--roster`, `--since`, `--quorum`, `--out`) |
 | `summary` | High-level database overview: match count, date range, map breakdown, top players, match type distribution |
