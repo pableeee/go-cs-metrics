@@ -407,7 +407,7 @@ Same as `parse` — writes to `metrics.db` tables: `demos`, `player_match_stats`
 |------|---------|-------------|
 | `--dir` | required | Directory containing `.csraw2.tar` files (non-recursive) |
 | `--tier` | from header | Override the tier label embedded in `header.tier` |
-| `--workers` | 1 | Parallel load+aggregate workers (safe to increase — low RAM) |
+| `--workers` | 1 | Parallel load+aggregate workers (each needs a few hundred MB) |
 | `--force` | false | Re-aggregate even if demo hash already in DB |
 
 After an update of `go-cs-metrics` that adds or corrects a metric, run `replay --force` on

@@ -249,7 +249,7 @@ Convert `.dem` files to the `.csraw2.tar` intermediate format. This runs one dem
 
 `.csraw2.tar` is the v2 intermediate format — see `docs/csraw-v2-spec.md` in the `csraw` repository for the schema. It captures every gameplay-relevant field the parser sees, so computing the metrics again never needs the `.dem`. The `.dem` files can be deleted to reclaim disk space once their archives exist, with one caveat: what a later version of the converter adds to the format can only come from the `.dem`. See [Upgrading old archives](docs/upgrading-archives.md).
 
-> **Memory:** Each `.dem` parse still allocates 4–29 GB peak. Always set `GOMEMLIMIT` and keep `--workers 1` during conversion.
+> **Memory:** Each `.dem` parse can need several GB (up to 29 GB measured). Always set `GOMEMLIMIT` and keep `--workers 1` during conversion.
 
 | Flag | Default | Description |
 |------|---------|-------------|
@@ -1362,8 +1362,8 @@ Two ingestion paths feed the same pipeline:
 │  parserv2 (internal/         │   │  csraw (the csraw module)   │
 │  parserv2)                   │   │  Read → *csraw.Match        │
 │  demoinfocs-golang v5        │   │                             │
-│  → *csraw.Match              │   │  RAM: a few MB              │
-│  RAM: 4–29 GB peak/demo      │   │  workers: many              │
+│  → *csraw.Match              │   │  RAM: a few hundred MB      │
+│  RAM: up to 29 GB/demo       │   │  workers: many              │
 │  workers: 1 (forced)         │   │                             │
 └──────────────┬───────────────┘   └────────────┬────────────────┘
                │                                │
@@ -1414,7 +1414,7 @@ Two ingestion paths feed the same pipeline:
 | | `.dem` via `parse` | `.csraw2.tar` via `replay` |
 |---|---|---|
 | Workers | 1 (forced) | many |
-| RAM peak | 4–29 GB/demo | a few MB (parquet decode) |
+| RAM peak | up to 29 GB/demo | a few hundred MB/worker |
 | Per-demo cost | full demoinfocs walk | parquet decode + aggregator pass |
 
 **Package layout:**

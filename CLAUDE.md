@@ -80,7 +80,7 @@ GOMEMLIMIT=4294967296 ./go-cs-metrics convert --dir ~/demos/pro/<event>/ --tier 
 | | `.dem` via `parse` | `.csraw2.tar` via `replay`/`parse` |
 |---|---|---|
 | Workers | 1 (forced — OOM with >1) | 32+ (no demoinfocs pressure) |
-| RAM peak | 4–29 GB per demo | a few MB (parquet decode only) |
+| RAM peak | up to 29 GB per demo | a few hundred MB per worker |
 | GOMEMLIMIT required | yes | no |
 | Re-ingest after schema change | re-parse .dem (slow) | `replay` from .csraw2.tar (fast) |
 | 2D viewer support | yes (via `parserv2` → bridge) | yes (samples → frames) |

@@ -76,10 +76,10 @@ Two equivalent paths feed the same aggregator → storage → report chain:
     ▼                                       ▼
 [parserv2] ParseDemoV2 → *csraw.Match   [csraw] Read → *csraw.Match
     │       • SHA-256 hash                  │  • parquet decode
-    │       • streams events to slices      │  • RAM: a few MB
-    │       • RAM: 4–29 GB peak             │  • workers: many
-    │       • workers: 1 (forced)           │  • speed: ~150 ms/demo
-    │       • speed: ~3 min/demo            │
+    │       • streams events to slices      │  • RAM: a few hundred MB
+    │       • RAM: up to 29 GB peak         │  • workers: many
+    │       • workers: 1 (forced)           │  • speed: ~1 s/demo
+    │       • speed: seconds to minutes     │
     │                                       │
     └──────────────────┬────────────────────┘
                        │  *csraw.Match
@@ -130,7 +130,7 @@ bottleneck:
 | Scenario | `.dem` via `parse` | `.csraw2.tar` via `replay`/`parse` |
 |---|---|---|
 | Workers | 1 (forced — OOM with >1) | many (no demoinfocs pressure) |
-| RAM peak | 4–29 GB per demo | a few MB (parquet decode only) |
+| RAM peak | up to 29 GB per demo | a few hundred MB per worker |
 | GOMEMLIMIT required | yes | no |
 | Re-ingest after schema change | re-parse .dem (slow) | `replay --force` from .csraw2.tar (fast) |
 
