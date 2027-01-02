@@ -52,6 +52,8 @@ Storage: **SQLite** via `modernc.org/sqlite` (pure Go, no CGo). Default DB: `~/.
 | `analyze match <hash-prefix> <question>` | AI-powered grounded analysis of a single match (requires `ANTHROPIC_API_KEY`) |
 | `convert --dir <dir> --tier <tier>` | Convert `.dem` files to `.csraw2.tar` intermediate format (one demoinfocs pass via `parserv2`; no DB write); `--out-dir` writes output elsewhere; `--workers N`, `--force`, `--no-sounds` (leaves the sounds of the recording out) |
 | `replay --dir <dir>` | Ingest `.csraw2.tar` files into the DB without demoinfocs; fast, low RAM, supports many workers |
+| `vrs-sync` | Download Valve's regional standings into `~/.csmetrics/vrs.db` for the opponent-strength strata of `export` (`--year`, `--force`, `--vrs-db`) |
+| `backtest-dataset` | Build a `simbo3 backtest` dataset from a spec of past matches, with stats only from demos before each match (`--spec`, `--out`, `--window`, `--quorum`, `--half-life`) |
 | `export` | Export team stats as a JSON file compatible with Monte Carlo match simulators (`--team`, `--players`, `--roster`, `--since`, `--quorum`, `--out`) |
 | `summary` | High-level database overview: match count, date range, map breakdown, top players, match type distribution |
 | `query --dir <dir> <expr>` | Find rounds matching a CEL expression across `.csraw2.tar` files (no DB needed); walks `--dir` recursively; `--csv` for full column output; `--html <file>` for interactive 2D radar replay viewer (self-contained HTML, `--limit N` caps clip count, `--radar-dir` for map PNGs). Variables cover util counts, HE damage, flash kills, alive counts, buy types, bomb events, and entry side — both T and CT explicitly. |
@@ -191,6 +193,12 @@ Either way the check costs milliseconds, so re-running `parse --dir` after an in
 
 ## Recovering from a Schema Migration (New Columns on Old Demos)
 
+The user guide for old archives and databases is `docs/upgrading-archives.md`: what each
+archive schema lacks, `replay --force` against `convert --force`, and dates. **Update its
+tables when a change needs old demos to be replayed or converted again.** Note that
+`replay --force` replaces the `demos` row: `match_type` goes back to the archive's,
+`is_baseline` to 0, and `event_id` comes only from the directory's `event.json`.
+
 When a new column is added to `player_match_stats` or `player_round_stats`, existing rows get the column's `DEFAULT` value (usually `0`). Demos are not re-aggregated automatically because `parse` / `replay` skip files whose hash is already stored.
 
 **Which columns can be backfilled with SQL vs. which require a full re-aggregation:**
@@ -238,20 +246,10 @@ FROM player_match_stats;
 # 1. Fix file mtimes on the .dem files
 ./demoget touch-dates --out /path/to/demos
 
-# 2. Delete affected demos from DB (all tables, respecting foreign keys)
-#    Adjust the WHERE clause to target the specific wrong date(s)
-sqlite3 ~/.csmetrics/metrics.db "
-DELETE FROM player_duel_segments WHERE demo_hash IN (SELECT hash FROM demos WHERE match_date = 'YYYY-MM-DD' AND tier = 'pro');
-DELETE FROM player_weapon_stats   WHERE demo_hash IN (SELECT hash FROM demos WHERE match_date = 'YYYY-MM-DD' AND tier = 'pro');
-DELETE FROM player_round_stats    WHERE demo_hash IN (SELECT hash FROM demos WHERE match_date = 'YYYY-MM-DD' AND tier = 'pro');
-DELETE FROM player_match_stats    WHERE demo_hash IN (SELECT hash FROM demos WHERE match_date = 'YYYY-MM-DD' AND tier = 'pro');
-DELETE FROM demos WHERE match_date = 'YYYY-MM-DD' AND tier = 'pro';
-"
-
-# 3. Re-convert (header now picks up the fixed mtime) + replay
+# 2. Re-convert (the header picks up the fixed mtime) + replay over the stored rows
 for dir in /path/to/demos/*/; do
   GOMEMLIMIT=4294967296 ./go-cs-metrics convert --dir "$dir" --tier pro --force --workers 1
-  ./go-cs-metrics replay --dir "$dir"
+  ./go-cs-metrics replay --dir "$dir" --force
 done
 ```
 
